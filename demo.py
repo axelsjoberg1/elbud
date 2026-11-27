@@ -3,11 +3,8 @@
 from rich.console import Console
 from rich.table import Table
 
-from elbud.agents.producers import (
-    SmallWindOrSolarProducer,
-    WeatherAndSystemInputs,
-    build_swedish_system_bids,
-)
+from elbud.agents.small_producer import SmallWindOrSolarProducer
+from elbud.agents.system import WeatherAndSystemInputs, build_swedish_system_bids
 from elbud.grid.cables import create_swedish_grid
 from elbud.market.clearing import clear_day_ahead_market
 
@@ -75,12 +72,13 @@ def run_demo() -> None:
         status = "[red]UR DRIFT[/red]" if not cf.cable.is_operational else (
             "[bold yellow]FLASKHALS (100%)[/bold yellow]" if cf.is_congested else "[green]OK[/green]"
         )
+        max_mw = cf.max_pos_mw if cf.flow_mw >= 0 else cf.max_neg_mw  # Kapacitet i flödets riktning
         cable_table.add_row(
             cf.cable.name,
             f"{cf.cable.from_zone} -> {cf.cable.to_zone}",
             status,
             f"{cf.flow_mw:+.0f} MW",
-            f"{cf.max_pos_mw:.0f} MW",
+            f"{max_mw:.0f} MW",
         )
     console.print(cable_table)
 

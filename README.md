@@ -26,7 +26,7 @@ Projektet är utformat så att ingen del ska vara en obegriplig "svart låda". V
   * Hur vattenkraftens alternativkostnad (*vattenvärdet*) prissätter Sverige utifrån magasinsfyllnad och kontinentala bränslepriser.
   * Hur flaskhalsar i stamnätet (Snitt 1–4) och enskilda utlandskablar (t.ex. *SydVästlänken*, *Fenno-Skan*, *Baltic Cable*, *NordBalt*) skapar prisskillnader mellan elområden när kablar slår i taket eller tas ur drift.
 * **Hålla dörrarna öppna för framtida applikationer:**
-  * Genom att separera **Nättopologi (`grid`)**, **Aktörer (`agents`)**, **Marknadsmotor (`market`)** och **Omvärldsdata (`inputs`)** kan systemet stegvis byggas ut till:
+  * Genom att separera **Nättopologi (`grid`)**, **Aktörer (`agents`)** och **Marknadsmotor (`market`)** – och från steg 3 även **Omvärldsdata (`inputs`)** – kan systemet stegvis byggas ut till:
     * Fler marknader: **Intraday** och Svenska kraftnäts **stödtjänster/balansmarknader (FCR, aFRR, mFRR)**.
     * Fler tillgångstyper: **Batterilager (BESS)**, småskalig vattenkraft och hybridparker (Sol + Batteri).
     * **Backtesting & Live Paper Trading:** Testa egna budstrategier mot faktisk historisk och daglig data från Nord Pool, ENTSO-E, Svenska kraftnät och vädertjänster.
@@ -39,20 +39,27 @@ Projektet är utformat så att ingen del ska vara en obegriplig "svart låda". V
 elbud/
 ├── elbud/
 │   ├── grid/
-│   │   └── cables.py       # Elområden (SE1-SE4) samt enskilda fysiska kablar & snitt
+│   │   └── cables.py          # Elområden (SE1-SE4) samt enskilda fysiska kablar & snitt
 │   ├── agents/
-│   │   └── producers.py    # Systemets kraftslag (Vind, Sol, Vatten, Kärn, Värme, Last)
-│   │                       # + Enskilda producenter & matematiska budstrategier
+│   │   ├── system.py          # Makro: alla kraftslag och all förbrukning i SE1–SE4 + väderindata
+│   │   └── small_producer.py  # Mikro: en enskild producent och dess budstrategier (naiv/optimal)
 │   └── market/
-│       ├── curve.py        # Datamodeller för budblock och prisberoende budkurvor
-│       └── clearing.py     # Börsmotor (LP-baserad marknadsclearing med dualpriser)
-└── demo.py                 # Körbart exempel som visar priser, kabelflöden och aktivering
+│       ├── curve.py           # BidBlock: ett pris/volym-steg (en budkurva = en lista av BidBlock)
+│       └── clearing.py        # Börsmotor (LP-baserad marknadsclearing med dualpriser)
+├── demo.py                    # Körbart exempel som visar priser, kabelflöden och aktivering
+└── pyproject.toml             # Projektinfo och beroenden (numpy, scipy, rich)
 ```
 
 ### Designprinciper
 1. **Modularitet:** En producent vet bara hur den själv skapar en budkurva utifrån sin prognos och sina kostnader. Börsmotorn vet bara hur man korsar budkurvor och respekterar kablarnas max-MW.
 2. **Transparens:** Alla antaganden (effekt, vattenvärde, temperaturkänslighet, kabelkapacitet) är tydliga och lätta att justera eller ersätta med riktig data/modeller.
 3. **Skalbarhet:** Från en enstaka timme på Day-Ahead till rullande dygns- och årssimuleringar.
+
+### Kom igång
+```bash
+pip install -e .   # installerar elbud samt numpy, scipy och rich (gärna i en virtuell miljö)
+python demo.py
+```
 
 ---
 

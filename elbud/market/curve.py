@@ -1,7 +1,11 @@
-"""Budkurvor och budblock för Day-Ahead-marknaden."""
+"""Budblock för Day-Ahead-marknaden – byggstenen i alla budkurvor.
 
-from dataclasses import dataclass, field
-from typing import List
+En aktörs budkurva är helt enkelt en lista av BidBlock med samma owner_id,
+där varje block är ett pris/volym-steg.
+"""
+
+from dataclasses import dataclass
+from typing import Literal
 
 
 @dataclass
@@ -16,32 +20,16 @@ class BidBlock:
       - volume_mw: Hur många MW som efterfrågas i detta steg.
     """
 
-    owner_id: str
+    owner_id: str  # Aktörens id – samma för alla steg i aktörens budkurva
     owner_name: str
     category: str  # t.ex. "Vindkraft", "Vattenkraft", "Kärnkraft", "Liten Producent"
     zone: str  # "SE1", "SE2", "SE3", "SE4"
-    side: str  # "SUPPLY" eller "DEMAND"
+    side: Literal["SUPPLY", "DEMAND"]
     price_eur_mwh: float
     volume_mw: float
-    step_label: str = ""
+    step_label: str = ""  # Vilket steg i kurvan, t.ex. "PPA-volym" eller "Topplast (vattenvärde topp)"
 
-
-@dataclass
-class CurveOrder:
-    """En aktörs samlade budkurva (bestående av ett eller flera prissteg)."""
-
-    owner_id: str
-    owner_name: str
-    zone: str
-    side: str  # "SUPPLY" eller "DEMAND"
-    blocks: List[BidBlock] = field(default_factory=list)
-
-    def volume_at_price(self, clearing_price: float) -> float:
-        """Hur många MW som skulle aktiveras vid ett givet spotpris."""
-        active = 0.0
-        for b in self.blocks:
-            if self.side == "SUPPLY" and b.price_eur_mwh <= clearing_price:
-                active += b.volume_mw
-            elif self.side == "DEMAND" and b.price_eur_mwh >= clearing_price:
-                active += b.volume_mw
-        return active
+    def __post_init__(self) -> None:
+        # Fånga stavfel direkt – annars skulle t.ex. "supply" tyst räknas som förbrukning i clearingen.
+        if self.side not in ("SUPPLY", "DEMAND"):
+            raise ValueError(f"Bud '{self.owner_id}': side måste vara 'SUPPLY' eller 'DEMAND', inte '{self.side}'.")

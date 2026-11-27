@@ -1,5 +1,6 @@
 """Marknadsclearing (mini-Euphemia) som löser spotpriser, flöden och aktiverad produktion."""
 
+import copy
 from dataclasses import dataclass
 from typing import Dict, List
 import numpy as np
@@ -120,7 +121,9 @@ def clear_day_ahead_market(
         idx_imp = offset_ext + 2 * m + 1
         se_zone = cab.from_zone if cab.from_zone in zone_idx else cab.to_zone
         ext_zone = cab.to_zone if cab.from_zone in zone_idx else cab.from_zone
-        ext_price = external_prices_eur.get(ext_zone, 50.0)
+        if ext_zone not in external_prices_eur:
+            raise ValueError(f"Pris saknas för grannområdet '{ext_zone}' (kabel '{cab.id}') i external_prices_eur.")
+        ext_price = external_prices_eur[ext_zone]
 
         max_exp = cab.available_export_mw if cab.from_zone == se_zone else cab.available_import_mw
         max_imp = cab.available_import_mw if cab.from_zone == se_zone else cab.available_export_mw
@@ -150,25 +153,28 @@ def clear_day_ahead_market(
         for i, b in enumerate(bid_blocks)
     ]
 
+    # Resultatet får en kopia av varje kabel (en ögonblicksbild), så att det inte ändras
+    # om nätet ändras efteråt – t.ex. när nästa scenario stänger en kabel.
     cable_flows: List[CableFlowResult] = []
     for k, cab in enumerate(internal_cables):
         f_pos = float(x[offset + 2 * k])
         f_neg = float(x[offset + 2 * k + 1])
         cable_flows.append(
             CableFlowResult(
-                cable=cab,
+                cable=copy.copy(cab),
                 flow_mw=round(f_pos - f_neg, 1),
                 max_pos_mw=cab.available_export_mw,
                 max_neg_mw=cab.available_import_mw,
             )
         )
     for m, cab in enumerate(border_cables):
-        f_exp = float(x[offset_ext + 2 * m])
-        f_imp = float(x[offset_ext + 2 * m + 1])
+        net_export = float(x[offset_ext + 2 * m]) - float(x[offset_ext + 2 * m + 1])
+        # flow_mw är alltid positivt i riktningen from_zone -> to_zone, oavsett vilken ände som är svensk.
+        flow = net_export if cab.from_zone in zone_idx else -net_export
         cable_flows.append(
             CableFlowResult(
-                cable=cab,
-                flow_mw=round(f_exp - f_imp, 1),
+                cable=copy.copy(cab),
+                flow_mw=round(flow, 1),
                 max_pos_mw=cab.available_export_mw,
                 max_neg_mw=cab.available_import_mw,
             )
