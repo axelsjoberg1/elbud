@@ -42,11 +42,14 @@ elbud/
 │   │   └── cables.py          # Elområden (SE1-SE4) samt enskilda fysiska kablar & snitt
 │   ├── agents/
 │   │   ├── system.py          # Makro: alla kraftslag och all förbrukning i SE1–SE4 + väderindata
-│   │   └── small_producer.py  # Mikro: en enskild producent och dess budstrategier (naiv/optimal)
+│   │   ├── small_producer.py  # Mikro: en enskild producent och dess budkurva
+│   │   └── strategies.py      # Utbytbara Budstrategier (Day-Ahead) & Styrstrategier (Real-Time)
 │   └── market/
 │       ├── curve.py           # BidBlock: ett pris/volym-steg (en budkurva = en lista av BidBlock)
-│       └── clearing.py        # Börsmotor (LP-baserad marknadsclearing med dualpriser)
-├── demo.py                    # Körbart exempel som visar priser, kabelflöden och aktivering
+│       ├── clearing.py        # Börsmotor (LP-baserad marknadsclearing med dualpriser)
+│       ├── imbalance.py       # Systemets obalansmarknad & realtids-obalanspriser i SE1–SE4
+│       └── settlement.py      # Ekonomisk avräkning & utvärdering av budstrategier
+├── demo.py                    # Körbart exempel som visar priser, kabelflöden, obalans & strategitävling
 └── pyproject.toml             # Projektinfo och beroenden (numpy, scipy, rich)
 ```
 
@@ -89,7 +92,7 @@ Principen i **Elbud** är att skriva själva kärnan (marknadsmotorn och budopti
 ## 5. Färdplan (Steg för steg)
 
 - [x] **Steg 1 – Day-Ahead Grundmotor:** Elområden (SE1–SE4), fysiska kablar (med stöd för avbrott/flaskhalsar), svenska kraftslag, enskild producent med optimal kvantilkurva och LP-baserad marknadsclearing.
-- [ ] **Steg 2 – Obalansavräkning & Utvärdering av Budstrategier:** Simulera vad som händer under leveranstimmen när faktisk produktion avviker från prognosen och jämför intäkter mellan naiv och optimal budgivning.
+- [x] **Steg 2 – Obalansavräkning & Utvärdering av Budstrategier:** Simulera vad som händer under leveranstimmen när faktisk produktion avviker från prognosen och jämför intäkter mellan naiv och optimal budgivning.
 - [ ] **Steg 3 – Riktig Data & Kalibrering:** Hämta faktiska väderdata, produktionsdata per kraftslag, överföringskapaciteter och priser för att kalibrera och validera regionmodellen.
 - [ ] **Steg 4 – Interaktiv Visualisering:** Grafiskt gränssnitt för att se Merit Order-kurvor, flöden på kablarna och den lilla producentens budkurva i realtid.
 - [ ] **Steg 5 – Nya Tillgångar & Marknader:** Batterier (BESS), Intraday-justeringar och stödtjänster (FCR/mFRR).

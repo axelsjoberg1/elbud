@@ -5,7 +5,7 @@ där varje block är ett pris/volym-steg.
 """
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import Iterable, Literal
 
 
 @dataclass
@@ -33,3 +33,14 @@ class BidBlock:
         # Fånga stavfel direkt – annars skulle t.ex. "supply" tyst räknas som förbrukning i clearingen.
         if self.side not in ("SUPPLY", "DEMAND"):
             raise ValueError(f"Bud '{self.owner_id}': side måste vara 'SUPPLY' eller 'DEMAND', inte '{self.side}'.")
+
+
+def cleared_volume_at_price(blocks: Iterable[BidBlock], clearing_price: float) -> float:
+    """Räknar ut hur många MW av en budkurva (lista av BidBlock) som aktiveras vid ett givet spotpris."""
+    active = 0.0
+    for b in blocks:
+        if b.side == "SUPPLY" and b.price_eur_mwh <= clearing_price:
+            active += b.volume_mw
+        elif b.side == "DEMAND" and b.price_eur_mwh >= clearing_price:
+            active += b.volume_mw
+    return active
