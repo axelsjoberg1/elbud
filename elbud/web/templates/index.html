@@ -1,0 +1,1048 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Elbud – Marknadssimulator & Optimal Budgivning (SE1–SE4)</title>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-2: #162032;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --purple: #a855f7;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    header {
+      background: linear-gradient(90deg, #0b1220, #16233a);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    header h1 span.badge {
+      font-size: 0.72rem;
+      background: rgba(56, 189, 248, 0.16);
+      color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.4);
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-weight: 600;
+    }
+    .tabs {
+      display: flex;
+      gap: 8px;
+    }
+    .tab-btn {
+      background: var(--panel);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      padding: 8px 16px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.88rem;
+      transition: all 0.15s;
+    }
+    .tab-btn:hover { color: var(--text); border-color: var(--accent); }
+    .tab-btn.active {
+      background: var(--accent);
+      color: #0b1220;
+      border-color: var(--accent);
+    }
+
+    main { max-width: 1480px; margin: 0 auto; padding: 20px 24px 40px; }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    .layout-2col {
+      display: grid;
+      grid-template-columns: 340px 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+    @media (max-width: 1020px) {
+      .layout-2col { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+      margin-bottom: 18px;
+    }
+    .card h2 {
+      margin: 0 0 12px;
+      font-size: 0.98rem;
+      font-weight: 700;
+      color: #e2e8f0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .card h3 {
+      margin: 14px 0 8px;
+      font-size: 0.82rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+
+    .control-row {
+      margin-bottom: 10px;
+    }
+    .control-row label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.83rem;
+      color: #cbd5e1;
+      margin-bottom: 3px;
+    }
+    .control-row label span.val {
+      color: var(--accent);
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    select, input[type="date"], input[type="number"] {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 10px;
+      font-size: 0.86rem;
+      width: 100%;
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: #0b1220;
+      border: none;
+      padding: 9px 14px;
+      border-radius: 8px;
+      font-weight: 700;
+      font-size: 0.86rem;
+      cursor: pointer;
+      width: 100%;
+      margin-top: 6px;
+    }
+    .btn-primary:hover { filter: brightness(1.08); }
+    .btn-secondary {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 6px 10px;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      cursor: pointer;
+    }
+    .btn-secondary:hover { border-color: var(--accent); }
+
+    /* Elområdeskort SE1-SE4 */
+    .zone-strip {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    @media (max-width: 720px) {
+      .zone-strip { grid-template-columns: repeat(2, 1fr); }
+    }
+    .zone-box {
+      background: var(--panel-2);
+      border: 2px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .zone-box:hover { border-color: var(--accent); }
+    .zone-box.selected {
+      border-color: var(--accent);
+      background: rgba(56, 189, 248, 0.10);
+    }
+    .zone-box .z-name {
+      font-size: 0.8rem;
+      color: var(--muted);
+      font-weight: 700;
+      display: flex;
+      justify-content: space-between;
+    }
+    .zone-box .z-price {
+      font-size: 1.55rem;
+      font-weight: 800;
+      margin-top: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+    .zone-box .z-sub {
+      font-size: 0.76rem;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    /* Kabel-toggles */
+    .cable-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 6px;
+      max-height: 290px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+    .cable-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 6px 10px;
+      font-size: 0.78rem;
+      cursor: pointer;
+      user-select: none;
+    }
+    .cable-item.off {
+      border-color: rgba(239, 68, 68, 0.65);
+      background: rgba(239, 68, 68, 0.12);
+      color: #fca5a5;
+    }
+    .pill {
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 0.7rem;
+      font-weight: 700;
+    }
+    .pill-ok { background: rgba(34, 197, 94, 0.18); color: #4ade80; }
+    .pill-cong { background: rgba(245, 158, 11, 0.22); color: #fbbf24; }
+    .pill-off { background: rgba(239, 68, 68, 0.25); color: #f87171; }
+
+    /* Tabeller */
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.83rem;
+      font-variant-numeric: tabular-nums;
+    }
+    th, td {
+      text-align: left;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    th {
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.76rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    td.num, th.num { text-align: right; }
+    tr:hover td { background: rgba(255, 255, 255, 0.02); }
+
+    .metrics-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .metric-box {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+    .metric-box .m-label { font-size: 0.74rem; color: var(--muted); }
+    .metric-box .m-val { font-size: 1.2rem; font-weight: 700; margin-top: 2px; }
+
+    .status-banner {
+      font-size: 0.82rem;
+      color: #93c5fd;
+      background: rgba(56, 189, 248, 0.1);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      border-radius: 8px;
+      padding: 8px 12px;
+      margin-bottom: 14px;
+    }
+    .error-banner {
+      font-size: 0.84rem;
+      color: #fecaca;
+      background: rgba(239, 68, 68, 0.15);
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-bottom: 14px;
+      display: none;
+    }
+    .chart-box { width: 100%; height: 390px; }
+    .chart-box-sm { width: 100%; height: 300px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>⚡ Elbud <span class="badge">SE1–SE4 Marknadssimulator & Budlabb</span></h1>
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('sandbox', this)">1. System & Merit Order</button>
+      <button class="tab-btn" onclick="switchTab('realday', this)">2. Riktig Data (24h Kalibrering)</button>
+      <button class="tab-btn" onclick="switchTab('producer', this)">3. Liten Producent & Optimal Budgivning</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- ============================================================
+         FLIK 1: SYSTEM & MERIT ORDER (LIVE SANDBOX)
+         ============================================================ -->
+    <section id="tab-sandbox" class="tab-pane active">
+      <div class="layout-2col">
+        <!-- Kontrollpanel -->
+        <aside>
+          <div class="card">
+            <h2>Väder, Kraftslag & Omvärld</h2>
+
+            <div class="control-row">
+              <label>Timme på dygnet <span class="val" id="v-hour">12:00</span></label>
+              <input type="range" id="s-hour" min="0" max="23" step="1" value="12" oninput="runSandbox()" />
+            </div>
+            <div class="control-row">
+              <label>Vindkraft Norr (SE1/SE2) <span class="val" id="v-wind-n">45%</span></label>
+              <input type="range" id="s-wind-n" min="0" max="100" step="1" value="45" oninput="runSandbox()" />
+            </div>
+            <div class="control-row">
+              <label>Vindkraft Syd (SE3/SE4) <span class="val" id="v-wind-s">30%</span></label>
+              <input type="range" id="s-wind-s" min="0" max="100" step="1" value="30" oninput="runSandbox()" />
+            </div>
+            <div class="control-row">
+              <label>Solkraft (SE3/SE4) <span class="val" id="v-solar">20%</span></label>
+              <input type="range" id="s-solar" min="0" max="100" step="1" value="20" oninput="runSandbox()" />
+            </div>
+            <div class="control-row">
+              <label>Temperatur Norr <span class="val" id="v-temp-n">-3 °C</span></label>
+              <input type="range" id="s-temp-n" min="-25" max="25" step="1" value="-3" oninput="runSandbox()" />
+            </div>
+            <div class="control-row">
+              <label>Temperatur Syd <span class="val" id="v-temp-s">2 °C</span></label>
+              <input type="range" id="s-temp-s" min="-20" max="30" step="1" value="2" oninput="runSandbox()" />
+            </div>
+
+            <h3>Vattenvärde, Kärnkraft & Utland</h3>
+            <div class="control-row">
+              <label>Vattenmagasin (styr vattenvärdet) <span class="val" id="v-hydro">65%</span></label>
+              <input type="range" id="s-hydro" min="15" max="95" step="1" value="65" oninput="runSandbox()" />
+            </div>
+            <div class="control-row">
+              <label>Kärnkraft i drift (SE3) <span class="val" id="v-nuc">100%</span></label>
+              <input type="range" id="s-nuc" min="0" max="100" step="5" value="100" oninput="runSandbox()" />
+            </div>
+            <div class="control-row">
+              <label>Gaspris (EU/Peakers) <span class="val" id="v-gas">42 €/MWh</span></label>
+              <input type="range" id="s-gas" min="15" max="120" step="1" value="42" oninput="runSandbox()" />
+            </div>
+            <div class="control-row">
+              <label>Tyskland (DE) Prisnivå <span class="val" id="v-de">95 €/MWh</span></label>
+              <input type="range" id="s-de" min="-20" max="220" step="5" value="95" oninput="runSandbox()" />
+            </div>
+            <div class="control-row">
+              <label>Finland (FI) Prisnivå <span class="val" id="v-fi">60 €/MWh</span></label>
+              <input type="range" id="s-fi" min="-20" max="200" step="5" value="60" oninput="runSandbox()" />
+            </div>
+            <div class="control-row">
+              <label>Norge (NO1) Prisnivå <span class="val" id="v-no1">48 €/MWh</span></label>
+              <input type="range" id="s-no1" min="0" max="150" step="2" value="48" oninput="runSandbox()" />
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Fysiska Kablar & Snitt <button class="btn-secondary" onclick="resetCables()">Återställ</button></h2>
+            <p style="font-size:0.77rem;color:var(--muted);margin:0 0 10px;">
+              Klicka på en kabel för att ta den <b>ur drift</b> (t.ex. SydVästlänken eller Snitt 2 Väst) och se prisskillnader uppstå direkt.
+            </p>
+            <div class="cable-grid" id="cable-toggles">
+              {% for c in cables %}
+              <div class="cable-item" id="cbtn-{{ c.id }}" onclick="toggleCable('{{ c.id }}')">
+                <div>
+                  <div style="font-weight:600;">{{ c.name }}</div>
+                  <div style="color:var(--muted);font-size:0.72rem;">{{ c.from_zone }} ↔ {{ c.to_zone }} ({{ c.max_export_mw|int }} MW)</div>
+                </div>
+                <span class="pill pill-ok" id="cflow-{{ c.id }}">OK</span>
+              </div>
+              {% endfor %}
+            </div>
+          </div>
+        </aside>
+
+        <!-- Resultatpanel -->
+        <div>
+          <div class="zone-strip" id="zone-strip">
+            <div class="zone-box" data-zone="SE1" onclick="selectZone('SE1')">
+              <div class="z-name"><span>SE1 – Luleå</span><span>Klicka för Merit Order</span></div>
+              <div class="z-price" id="price-SE1">–</div>
+              <div class="z-sub" id="flow-SE1">Nettoflöde: –</div>
+            </div>
+            <div class="zone-box" data-zone="SE2" onclick="selectZone('SE2')">
+              <div class="z-name"><span>SE2 – Sundsvall</span><span></span></div>
+              <div class="z-price" id="price-SE2">–</div>
+              <div class="z-sub" id="flow-SE2">Nettoflöde: –</div>
+            </div>
+            <div class="zone-box selected" data-zone="SE3" onclick="selectZone('SE3')">
+              <div class="z-name"><span>SE3 – Stockholm</span><span>Vald zon</span></div>
+              <div class="z-price" id="price-SE3">–</div>
+              <div class="z-sub" id="flow-SE3">Nettoflöde: –</div>
+            </div>
+            <div class="zone-box" data-zone="SE4" onclick="selectZone('SE4')">
+              <div class="z-name"><span>SE4 – Malmö</span><span></span></div>
+              <div class="z-price" id="price-SE4">–</div>
+              <div class="z-sub" id="flow-SE4">Nettoflöde: –</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Merit Order-kurva (Utbud vs. Efterfrågan) – <span id="merit-zone-title" style="color:var(--accent);">SE3</span></h2>
+            <div id="merit-chart" class="chart-box"></div>
+          </div>
+
+          <div class="card">
+            <h2>Aktiverad Produktion i <span id="act-zone-title" style="color:var(--accent);">SE3</span></h2>
+            <div style="overflow-x:auto;">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Aktör / Kraftslag</th>
+                    <th>Steg</th>
+                    <th class="num">Budpris (€/MWh)</th>
+                    <th class="num">Tillgänglig (MW)</th>
+                    <th class="num">Aktiverad (MW)</th>
+                    <th class="num">Utnyttjande</th>
+                  </tr>
+                </thead>
+                <tbody id="activated-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================
+         FLIK 2: RIKTIG DATA & 24-TIMMARS KALIBRERING (STEG 3)
+         ============================================================ -->
+    <section id="tab-realday" class="tab-pane">
+      <div class="layout-2col">
+        <aside>
+          <div class="card">
+            <h2>Hämta Riktigt Svenskt Dygn</h2>
+            <div class="control-row">
+              <label>Välj datum (Sverige SE1–SE4)</label>
+              <input type="date" id="rd-date" value="{{ default_date }}" />
+            </div>
+            <div class="control-row">
+              <label>Visa elområde</label>
+              <select id="rd-zone" onchange="renderRealDayCharts()">
+                <option value="SE1">SE1 – Luleå</option>
+                <option value="SE2">SE2 – Sundsvall</option>
+                <option value="SE3" selected>SE3 – Stockholm</option>
+                <option value="SE4">SE4 – Malmö</option>
+              </select>
+            </div>
+            <button class="btn-primary" onclick="loadRealDay()">Hämta & Simulera 24 timmar</button>
+
+            <h3>Kalibrera Modell mot Verkligheten</h3>
+            <p style="font-size:0.77rem;color:var(--muted);margin:0 0 10px;">
+              Skruva på antagandena nedan (vattenmagasin, gaspris, kärnkraft) och se hur vår fundamentala modell närmar sig det verkliga Nord Pool-spotpriset!
+            </p>
+            <div class="control-row">
+              <label>Vattenmagasin <span class="val" id="v-rd-hydro">65%</span></label>
+              <input type="range" id="rd-hydro" min="15" max="95" step="1" value="65" oninput="loadRealDay()" />
+            </div>
+            <div class="control-row">
+              <label>Kärnkraft SE3 <span class="val" id="v-rd-nuc">100%</span></label>
+              <input type="range" id="rd-nuc" min="0" max="100" step="5" value="100" oninput="loadRealDay()" />
+            </div>
+            <div class="control-row">
+              <label>Gas-/Kontinentalpris <span class="val" id="v-rd-gas">42 €/MWh</span></label>
+              <input type="range" id="rd-gas" min="15" max="120" step="1" value="42" oninput="loadRealDay()" />
+            </div>
+          </div>
+        </aside>
+
+        <div>
+          <div id="rd-error" class="error-banner"></div>
+          <div id="rd-status" class="status-banner">Klicka på <b>Hämta & Simulera 24 timmar</b> (eller byt datum) för att ladda verklig svensk väder-, spot- och obalansdata.</div>
+
+          <div class="metrics-row">
+            <div class="metric-box">
+              <div class="m-label">Verkligt snitt-spotpris</div>
+              <div class="m-val" id="m-act-avg">–</div>
+            </div>
+            <div class="metric-box">
+              <div class="m-label">Simulerat snitt-spotpris</div>
+              <div class="m-val" id="m-sim-avg" style="color:var(--accent);">–</div>
+            </div>
+            <div class="metric-box">
+              <div class="m-label">Medelabsolutfel (MAE)</div>
+              <div class="m-val" id="m-mae" style="color:var(--amber);">–</div>
+            </div>
+            <div class="metric-box">
+              <div class="m-label">Modell-bias (Sim − Verklig)</div>
+              <div class="m-val" id="m-bias">–</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>24h Prisjämförelse: Verkligt Spotpris, eSett Obalanspris & Vår Modell</h2>
+            <div id="rd-price-chart" class="chart-box"></div>
+          </div>
+
+          <div class="card">
+            <h2>Aktiverad Produktion per Kraftslag över Dygnet (MW)</h2>
+            <div id="rd-gen-chart" class="chart-box-sm"></div>
+          </div>
+
+          <div class="card">
+            <h2>Verkligt Väder (Open-Meteo): Vind (m/s), Sol (W/m²) & Temperatur (°C)</h2>
+            <div id="rd-weather-chart" class="chart-box-sm"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================
+         FLIK 3: ENSKILD PRODUCENT & OPTIMAL BUDGIVNING (MIKRO)
+         ============================================================ -->
+    <section id="tab-producer" class="tab-pane">
+      <div class="layout-2col">
+        <aside>
+          <div class="card">
+            <h2>Din Anläggning & Budstrategi</h2>
+            <div class="control-row">
+              <label>Testdygn (riktiga priser & väder)</label>
+              <input type="date" id="pr-date" value="{{ default_date }}" />
+            </div>
+            <div class="control-row">
+              <label>Elområde</label>
+              <select id="pr-zone" onchange="runProducerBenchmark()">
+                <option value="SE1">SE1 – Luleå</option>
+                <option value="SE2">SE2 – Sundsvall</option>
+                <option value="SE3" selected>SE3 – Stockholm</option>
+                <option value="SE4">SE4 – Malmö</option>
+              </select>
+            </div>
+            <div class="control-row">
+              <label>Kraftslag</label>
+              <select id="pr-type" onchange="runProducerBenchmark()">
+                <option value="wind" selected>Vindkraftspark</option>
+                <option value="solar">Solcellspark</option>
+              </select>
+            </div>
+            <div class="control-row">
+              <label>Installerad effekt <span class="val" id="v-pr-cap">10 MW</span></label>
+              <input type="range" id="pr-cap" min="1" max="50" step="1" value="10" oninput="runProducerBenchmark()" />
+            </div>
+            <div class="control-row">
+              <label>Rörlig marginalkostnad <span class="val" id="v-pr-mc">1.5 €/MWh</span></label>
+              <input type="range" id="pr-mc" min="-10" max="15" step="0.5" value="1.5" oninput="runProducerBenchmark()" />
+            </div>
+            <div class="control-row">
+              <label>Prognososäkerhet (Std) <span class="val" id="v-pr-unc">22%</span></label>
+              <input type="range" id="pr-unc" min="5" max="45" step="1" value="22" oninput="runProducerBenchmark()" />
+            </div>
+
+            <h3>Newsvendor-parametrar (Obalansrisk)</h3>
+            <div class="control-row">
+              <label>Straff vid underskott (ψ⁻) <span class="val" id="v-pr-def">38 €/MWh</span></label>
+              <input type="range" id="pr-def" min="5" max="100" step="1" value="38" oninput="runProducerBenchmark()" />
+            </div>
+            <div class="control-row">
+              <label>Förlust vid överskott (ψ⁺) <span class="val" id="v-pr-sur">14 €/MWh</span></label>
+              <input type="range" id="pr-sur" min="5" max="100" step="1" value="14" oninput="runProducerBenchmark()" />
+            </div>
+            <button class="btn-primary" onclick="runProducerBenchmark()">Kör 24h Backtest på Riktig Data</button>
+          </div>
+        </aside>
+
+        <div>
+          <div id="pr-error" class="error-banner"></div>
+          <div id="pr-status" class="status-banner">Jämför Naiv P50-budgivning mot Prisgolv och Matematiskt Optimal Kvantilkurva på verkliga Nord Pool- och eSett-priser.</div>
+
+          <div class="card">
+            <h2>Day-Ahead Budkurvor q(π) vid Dygnsmax (<span id="pr-peak-label" style="color:var(--accent);">–</span>)</h2>
+            <div id="pr-curve-chart" class="chart-box-sm"></div>
+          </div>
+
+          <div class="card">
+            <h2>24-timmars Strategijämförelse på Verkliga Spot- & eSett-Obalanspriser</h2>
+            <div style="overflow-x:auto;">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Budstrategi (Day-Ahead)</th>
+                    <th>Styrstrategi (Real-Time)</th>
+                    <th class="num">Sålt DA (MWh)</th>
+                    <th class="num">Producerat (MWh)</th>
+                    <th class="num">DA-Intäkt (€)</th>
+                    <th class="num">Obalansnetto (€)</th>
+                    <th class="num">Nettovinst (€)</th>
+                    <th class="num">Capture Price</th>
+                  </tr>
+                </thead>
+                <tbody id="pr-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const CAT_COLORS = {
+      "Nettoimport (Kablar)": "#64748b",
+      "Vindkraft": "#22d3ee",
+      "Solkraft": "#facc15",
+      "Kärnkraft": "#a855f7",
+      "Vattenkraft": "#3b82f6",
+      "Kraftvärme": "#f97316",
+      "Reservkraft": "#ef4444",
+      "Liten Producent": "#10b981"
+    };
+
+    const PLOT_LAYOUT_BASE = {
+      paper_bgcolor: "rgba(0,0,0,0)",
+      plot_bgcolor: "#111a2c",
+      font: { color: "#cbd5e1", family: "Inter, sans-serif", size: 12 },
+      margin: { t: 20, r: 24, b: 48, l: 62 },
+      xaxis: { gridcolor: "#1e293b", zerolinecolor: "#334155" },
+      yaxis: { gridcolor: "#1e293b", zerolinecolor: "#334155" },
+      legend: { orientation: "h", y: -0.18 }
+    };
+
+    let selectedZone = "SE3";
+    let disabledCables = new Set();
+    let lastSandboxData = null;
+    let lastRealDayData = null;
+    let sandboxTimer = null;
+
+    function switchTab(tabId, btn) {
+      document.querySelectorAll(".tab-pane").forEach(p => p.classList.remove("active"));
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      document.getElementById("tab-" + tabId).classList.add("active");
+      btn.classList.add("active");
+
+      if (tabId === "realday" && !lastRealDayData) loadRealDay();
+      if (tabId === "producer") runProducerBenchmark();
+    }
+
+    function toggleCable(cableId) {
+      if (disabledCables.has(cableId)) {
+        disabledCables.delete(cableId);
+        document.getElementById("cbtn-" + cableId).classList.remove("off");
+      } else {
+        disabledCables.add(cableId);
+        document.getElementById("cbtn-" + cableId).classList.add("off");
+      }
+      runSandbox();
+    }
+
+    function resetCables() {
+      disabledCables.clear();
+      document.querySelectorAll(".cable-item").forEach(el => el.classList.remove("off"));
+      runSandbox();
+    }
+
+    function selectZone(z) {
+      selectedZone = z;
+      document.querySelectorAll(".zone-box").forEach(el => {
+        el.classList.toggle("selected", el.dataset.zone === z);
+      });
+      if (lastSandboxData) renderSandboxZone(z);
+    }
+
+    function runSandbox() {
+      const hour = Number(document.getElementById("s-hour").value);
+      const wn = Number(document.getElementById("s-wind-n").value);
+      const ws = Number(document.getElementById("s-wind-s").value);
+      const sol = Number(document.getElementById("s-solar").value);
+      const tn = Number(document.getElementById("s-temp-n").value);
+      const ts = Number(document.getElementById("s-temp-s").value);
+      const hydro = Number(document.getElementById("s-hydro").value);
+      const nuc = Number(document.getElementById("s-nuc").value);
+      const gas = Number(document.getElementById("s-gas").value);
+      const de = Number(document.getElementById("s-de").value);
+      const fi = Number(document.getElementById("s-fi").value);
+      const no1 = Number(document.getElementById("s-no1").value);
+
+      document.getElementById("v-hour").textContent = String(hour).padStart(2, "0") + ":00";
+      document.getElementById("v-wind-n").textContent = wn + "%";
+      document.getElementById("v-wind-s").textContent = ws + "%";
+      document.getElementById("v-solar").textContent = sol + "%";
+      document.getElementById("v-temp-n").textContent = tn + " °C";
+      document.getElementById("v-temp-s").textContent = ts + " °C";
+      document.getElementById("v-hydro").textContent = hydro + "%";
+      document.getElementById("v-nuc").textContent = nuc + "%";
+      document.getElementById("v-gas").textContent = gas + " €/MWh";
+      document.getElementById("v-de").textContent = de + " €/MWh";
+      document.getElementById("v-fi").textContent = fi + " €/MWh";
+      document.getElementById("v-no1").textContent = no1 + " €/MWh";
+
+      clearTimeout(sandboxTimer);
+      sandboxTimer = setTimeout(async () => {
+        const res = await fetch("/api/simulate_hour", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            hour_of_day: hour,
+            wind_factor_north: wn / 100,
+            wind_factor_south: ws / 100,
+            solar_factor: sol / 100,
+            temp_c_north: tn,
+            temp_c_south: ts,
+            hydro_reservoir_fill: hydro / 100,
+            nuclear_availability: nuc / 100,
+            gas_price_eur_mwh: gas,
+            de_price_eur: de,
+            fi_price_eur: fi,
+            no1_price_eur: no1,
+            disabled_cables: Array.from(disabledCables)
+          })
+        });
+        lastSandboxData = await res.json();
+        updateSandboxUI();
+      }, 60);
+    }
+
+    function updateSandboxUI() {
+      const d = lastSandboxData;
+      for (const z of ["SE1", "SE2", "SE3", "SE4"]) {
+        const p = d.zone_prices_eur[z];
+        const pEl = document.getElementById("price-" + z);
+        pEl.textContent = p.toFixed(2) + " €/MWh";
+        pEl.style.color = p < 5 ? "#22d3ee" : (p > 80 ? "#f87171" : "#4ade80");
+
+        const netImp = d.merit_order[z].net_import_mw;
+        document.getElementById("flow-" + z).textContent =
+          netImp >= 0 ? `Nettoimport: +${netImp.toFixed(0)} MW` : `Nettoexport: ${netImp.toFixed(0)} MW`;
+      }
+
+      for (const c of d.cables) {
+        const badge = document.getElementById("cflow-" + c.id);
+        if (!badge) continue;
+        if (!c.is_operational) {
+          badge.className = "pill pill-off";
+          badge.textContent = "UR DRIFT";
+        } else if (c.is_congested) {
+          badge.className = "pill pill-cong";
+          badge.textContent = `${c.flow_mw >= 0 ? "+" : ""}${Math.round(c.flow_mw)} MW (FULL)`;
+        } else {
+          badge.className = "pill pill-ok";
+          badge.textContent = `${c.flow_mw >= 0 ? "+" : ""}${Math.round(c.flow_mw)} MW`;
+        }
+      }
+
+      renderSandboxZone(selectedZone);
+    }
+
+    function renderSandboxZone(zone) {
+      document.getElementById("merit-zone-title").textContent = zone;
+      document.getElementById("act-zone-title").textContent = zone;
+
+      const mo = lastSandboxData.merit_order[zone];
+      const traces = [];
+
+      // Färgkodade trappsteg per segment (Merit Order-utbud)
+      const shownLegend = new Set();
+      for (const seg of mo.supply_segments) {
+        const col = CAT_COLORS[seg.category] || "#94a3b8";
+        const showLeg = !shownLegend.has(seg.category);
+        shownLegend.add(seg.category);
+        traces.push({
+          x: [seg.x0, seg.x1],
+          y: [seg.price, seg.price],
+          mode: "lines",
+          name: seg.category,
+          legendgroup: seg.category,
+          showlegend: showLeg,
+          fill: "tozeroy",
+          fillcolor: col + "30",
+          line: { color: col, width: 3 },
+          hovertemplate: `<b>${seg.label}</b><br>Budpris: ${seg.price} €/MWh<br>Volym: ${seg.volume_mw} MW<br>Aktiverad: ${seg.activated_mw} MW<extra></extra>`
+        });
+      }
+
+      // Efterfrågekurva
+      traces.push({
+        x: mo.demand_x,
+        y: mo.demand_y,
+        mode: "lines",
+        name: "Efterfrågan (+ ev. nettoexport)",
+        line: { color: "#f8fafc", width: 2.5, dash: "dot" }
+      });
+
+      // Skärningspunkt (Spotpriset)
+      traces.push({
+        x: [mo.cleared_volume_mw],
+        y: [mo.spot_price_eur],
+        mode: "markers+text",
+        name: "Spotpris (Jämvikt)",
+        text: [`  ${mo.spot_price_eur.toFixed(1)} €/MWh`],
+        textposition: "middle right",
+        textfont: { color: "#38bdf8", size: 13 },
+        marker: { color: "#38bdf8", size: 11, line: { color: "#fff", width: 2 } }
+      });
+
+      const layout = {
+        ...PLOT_LAYOUT_BASE,
+        xaxis: { ...PLOT_LAYOUT_BASE.xaxis, title: "Ackumulerad Volym (MW)" },
+        yaxis: { ...PLOT_LAYOUT_BASE.yaxis, title: "Pris (EUR/MWh)" }
+      };
+      Plotly.react("merit-chart", traces, layout, { responsive: true });
+
+      // Aktiveringstabell
+      const rows = lastSandboxData.activated_by_zone[zone] || [];
+      const tbody = document.getElementById("activated-tbody");
+      tbody.innerHTML = rows.map(r => {
+        const badge = r.utilization_pct >= 99.5
+          ? `<span class="pill pill-ok">100%</span>`
+          : (r.utilization_pct > 0.5
+              ? `<span class="pill pill-cong">${r.utilization_pct.toFixed(0)}% (Marginal)</span>`
+              : `<span class="pill" style="background:#334155;color:#94a3b8;">0%</span>`);
+        return `<tr>
+          <td><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${CAT_COLORS[r.category]||'#94a3b8'};margin-right:7px;"></span><b>${r.owner_name}</b></td>
+          <td style="color:var(--muted);">${r.step_label}</td>
+          <td class="num">${r.price_eur_mwh.toFixed(1)} €</td>
+          <td class="num">${r.volume_mw.toFixed(1)} MW</td>
+          <td class="num" style="font-weight:700;color:${r.activated_mw > 0 ? '#38bdf8' : '#64748b'};">${r.activated_mw.toFixed(1)} MW</td>
+          <td class="num">${badge}</td>
+        </tr>`;
+      }).join("");
+    }
+
+    // =========================================================================
+    // FLIK 2: RIKTIG DATA & 24H KALIBRERING
+    // =========================================================================
+    let rdTimer = null;
+    function loadRealDay() {
+      const hydro = Number(document.getElementById("rd-hydro").value);
+      const nuc = Number(document.getElementById("rd-nuc").value);
+      const gas = Number(document.getElementById("rd-gas").value);
+      document.getElementById("v-rd-hydro").textContent = hydro + "%";
+      document.getElementById("v-rd-nuc").textContent = nuc + "%";
+      document.getElementById("v-rd-gas").textContent = gas + " €/MWh";
+
+      clearTimeout(rdTimer);
+      rdTimer = setTimeout(async () => {
+        const dateStr = document.getElementById("rd-date").value;
+        const errBox = document.getElementById("rd-error");
+        errBox.style.display = "none";
+        document.getElementById("rd-status").textContent = `Hämtar riktig data och simulerar 24 timmar för ${dateStr}...`;
+
+        const res = await fetch("/api/real_day", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            date: dateStr,
+            hydro_reservoir_fill: hydro / 100,
+            nuclear_availability: nuc / 100,
+            gas_price_eur_mwh: gas,
+            disabled_cables: Array.from(disabledCables)
+          })
+        });
+        const payload = await res.json();
+        if (!res.ok) {
+          errBox.textContent = payload.error || "Kunde inte hämta data.";
+          errBox.style.display = "block";
+          return;
+        }
+        lastRealDayData = payload;
+        document.getElementById("rd-status").innerHTML =
+          `<b>Datum:</b> ${payload.date} &nbsp;|&nbsp; <b>Datakällor:</b> ${payload.source_note}`;
+        renderRealDayCharts();
+      }, 120);
+    }
+
+    function renderRealDayCharts() {
+      if (!lastRealDayData) return;
+      const d = lastRealDayData;
+      const z = document.getElementById("rd-zone").value;
+      const m = d.metrics[z];
+
+      document.getElementById("m-act-avg").textContent = m.actual_avg_eur !== null ? `${m.actual_avg_eur.toFixed(1)} €/MWh` : "Saknas";
+      document.getElementById("m-sim-avg").textContent = `${m.sim_avg_eur.toFixed(1)} €/MWh`;
+      document.getElementById("m-mae").textContent = m.mae_eur !== null ? `${m.mae_eur.toFixed(1)} €/MWh` : "–";
+      document.getElementById("m-bias").textContent = m.bias_eur !== null ? `${m.bias_eur >= 0 ? "+" : ""}${m.bias_eur.toFixed(1)} €/MWh` : "–";
+
+      // 1. Prisjämförelse (Verkligt Spot, Simulerat Spot, Verkligt eSett Obalanspris)
+      const priceTraces = [
+        {
+          x: d.hours,
+          y: d.actual_spot_eur[z],
+          name: `Verkligt Spotpris ${z} (Nord Pool)`,
+          mode: "lines+markers",
+          line: { color: "#22c55e", width: 3 }
+        },
+        {
+          x: d.hours,
+          y: d.simulated_spot_eur[z],
+          name: `Simulerat Spotpris ${z} (Elbud)`,
+          mode: "lines+markers",
+          line: { color: "#38bdf8", width: 2.5, dash: "dash" }
+        },
+        {
+          x: d.hours,
+          y: d.actual_imbalance_eur[z],
+          name: `Verkligt Obalanspris ${z} (eSett)`,
+          mode: "lines",
+          line: { color: "#f43f5e", width: 1.8, dash: "dot" }
+        }
+      ];
+      Plotly.react("rd-price-chart", priceTraces, {
+        ...PLOT_LAYOUT_BASE,
+        xaxis: { ...PLOT_LAYOUT_BASE.xaxis, title: "Timme (Svensk tid)" },
+        yaxis: { ...PLOT_LAYOUT_BASE.yaxis, title: "EUR / MWh" }
+      }, { responsive: true });
+
+      // 2. Staplad aktiverad produktion per kraftslag
+      const cats = d.generation_by_zone[z] || {};
+      const order = ["Vindkraft", "Solkraft", "Kärnkraft", "Vattenkraft", "Kraftvärme", "Reservkraft"];
+      const genTraces = order.filter(c => cats[c]).map(c => ({
+        x: d.hours,
+        y: cats[c],
+        name: c,
+        stackgroup: "one",
+        line: { color: CAT_COLORS[c] || "#94a3b8", width: 1 },
+        fillcolor: (CAT_COLORS[c] || "#94a3b8") + "aa"
+      }));
+      Plotly.react("rd-gen-chart", genTraces, {
+        ...PLOT_LAYOUT_BASE,
+        xaxis: { ...PLOT_LAYOUT_BASE.xaxis, title: "Timme" },
+        yaxis: { ...PLOT_LAYOUT_BASE.yaxis, title: "Aktiverad produktion (MW)" }
+      }, { responsive: true });
+
+      // 3. Verkligt väder (Open-Meteo)
+      const w = d.weather[z];
+      const weatherTraces = [
+        { x: d.hours, y: w.wind_ms, name: "Vind 100m (m/s)", type: "scatter", line: { color: "#22d3ee", width: 2.5 } },
+        { x: d.hours, y: w.temp_c, name: "Temperatur (°C)", type: "scatter", line: { color: "#f97316", width: 2.5 } },
+        { x: d.hours, y: w.solar_wm2, name: "Solinstrålning (W/m²)", yaxis: "y2", type: "bar", marker: { color: "rgba(250,204,21,0.35)" } }
+      ];
+      Plotly.react("rd-weather-chart", weatherTraces, {
+        ...PLOT_LAYOUT_BASE,
+        yaxis: { ...PLOT_LAYOUT_BASE.yaxis, title: "m/s & °C" },
+        yaxis2: { title: "W/m²", overlaying: "y", side: "right", showgrid: false }
+      }, { responsive: true });
+    }
+
+    // =========================================================================
+    // FLIK 3: ENSKILD PRODUCENT & OPTIMAL BUDGIVNING
+    // =========================================================================
+    let prTimer = null;
+    function runProducerBenchmark() {
+      const cap = Number(document.getElementById("pr-cap").value);
+      const mc = Number(document.getElementById("pr-mc").value);
+      const unc = Number(document.getElementById("pr-unc").value);
+      const defP = Number(document.getElementById("pr-def").value);
+      const surP = Number(document.getElementById("pr-sur").value);
+
+      document.getElementById("v-pr-cap").textContent = cap + " MW";
+      document.getElementById("v-pr-mc").textContent = mc.toFixed(1) + " €/MWh";
+      document.getElementById("v-pr-unc").textContent = unc + "%";
+      document.getElementById("v-pr-def").textContent = defP + " €/MWh";
+      document.getElementById("v-pr-sur").textContent = surP + " €/MWh";
+
+      clearTimeout(prTimer);
+      prTimer = setTimeout(async () => {
+        const dateStr = document.getElementById("pr-date").value;
+        const zone = document.getElementById("pr-zone").value;
+        const assetType = document.getElementById("pr-type").value;
+        const errBox = document.getElementById("pr-error");
+        errBox.style.display = "none";
+
+        const res = await fetch("/api/producer_benchmark", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            date: dateStr,
+            zone: zone,
+            asset_type: assetType,
+            capacity_mw: cap,
+            marginal_cost_eur: mc,
+            forecast_uncertainty_pct: unc / 100,
+            deficit_penalty_eur: defP,
+            surplus_loss_eur: surP
+          })
+        });
+        const payload = await res.json();
+        if (!res.ok) {
+          errBox.textContent = payload.error || "Kunde inte köra backtest.";
+          errBox.style.display = "block";
+          return;
+        }
+
+        document.getElementById("pr-status").innerHTML =
+          `<b>${payload.asset_name}</b> testad på <b>${payload.valid_hours} timmar</b> riktig svensk prisdata (${payload.date}) med 30 stokastiska väderutfall per timme.`;
+        document.getElementById("pr-peak-label").textContent =
+          `kl. ${payload.peak_hour} – Prognos P50: ${payload.peak_forecast_mean_mw} MW (±${payload.peak_forecast_std_mw} MW)`;
+
+        // Rita budkurvorna q(pi)
+        const colors = ["#94a3b8", "#f59e0b", "#22c55e"];
+        const curveTraces = payload.bid_curves.map((bc, idx) => ({
+          x: bc.prices,
+          y: bc.volumes_mw,
+          name: bc.name,
+          mode: "lines",
+          line: { color: colors[idx % colors.length], width: idx === 2 ? 3.5 : 2.2, shape: "hv" }
+        }));
+        Plotly.react("pr-curve-chart", curveTraces, {
+          ...PLOT_LAYOUT_BASE,
+          xaxis: { ...PLOT_LAYOUT_BASE.xaxis, title: "Day-Ahead Spotpris π (EUR/MWh)" },
+          yaxis: { ...PLOT_LAYOUT_BASE.yaxis, title: "Avropad budvolym q (MW)" }
+        }, { responsive: true });
+
+        // Resultattabell
+        const tbody = document.getElementById("pr-tbody");
+        tbody.innerHTML = payload.summaries.map((s, idx) => `
+          <tr style="${idx === 2 ? 'background:rgba(34,197,94,0.08);' : ''}">
+            <td><b>${s.strategy_name}</b></td>
+            <td style="color:var(--muted);">${s.dispatch_name}</td>
+            <td class="num">${s.da_sold_mwh.toFixed(1)}</td>
+            <td class="num">${s.actual_output_mwh.toFixed(1)}</td>
+            <td class="num">${s.da_revenue_eur.toFixed(0)} €</td>
+            <td class="num" style="color:${s.imbalance_cashflow_eur < 0 ? '#f87171' : '#4ade80'};">${s.imbalance_cashflow_eur >= 0 ? '+' : ''}${s.imbalance_cashflow_eur.toFixed(0)} €</td>
+            <td class="num" style="font-weight:800;color:#4ade80;">${s.net_profit_eur.toFixed(0)} €</td>
+            <td class="num" style="font-weight:700;color:#38bdf8;">${s.capture_price_eur_mwh.toFixed(2)} €/MWh</td>
+          </tr>
+        `).join("");
+      }, 120);
+    }
+
+    // Starta Flik 1 direkt vid laddning
+    runSandbox();
+  </script>
+</body>
+</html>

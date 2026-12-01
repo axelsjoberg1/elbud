@@ -40,17 +40,26 @@ elbud/
 ├── elbud/
 │   ├── grid/
 │   │   └── cables.py          # Elområden (SE1-SE4) samt enskilda fysiska kablar & snitt
+│   ├── inputs/
+│   │   ├── weather.py         # Open-Meteo väderdata (vind 100 m, sol, temp) & fysikmodeller
+│   │   └── market_data.py     # Faktiska Nord Pool-spotpriser & eSett-obalanspriser i SE1–SE4
 │   ├── agents/
-│   │   ├── system.py          # Makro: alla kraftslag och all förbrukning i SE1–SE4 + väderindata
+│   │   ├── system.py          # Makro: alla kraftslag och all förbrukning i SE1–SE4 + dygnsprofil
 │   │   ├── small_producer.py  # Mikro: en enskild producent och dess budkurva
 │   │   └── strategies.py      # Utbytbara Budstrategier (Day-Ahead) & Styrstrategier (Real-Time)
-│   └── market/
-│       ├── curve.py           # BidBlock: ett pris/volym-steg (en budkurva = en lista av BidBlock)
-│       ├── clearing.py        # Börsmotor (LP-baserad marknadsclearing med dualpriser)
-│       ├── imbalance.py       # Systemets obalansmarknad & realtids-obalanspriser i SE1–SE4
-│       └── settlement.py      # Ekonomisk avräkning & utvärdering av budstrategier
-├── demo.py                    # Körbart exempel som visar priser, kabelflöden, obalans & strategitävling
-└── pyproject.toml             # Projektinfo och beroenden (numpy, scipy, rich)
+│   ├── market/
+│   │   ├── curve.py           # BidBlock: ett pris/volym-steg (en budkurva = en lista av BidBlock)
+│   │   ├── clearing.py        # Börsmotor (LP-baserad marknadsclearing med dualpriser)
+│   │   ├── imbalance.py       # Systemets obalansmarknad & realtids-obalanspriser i SE1–SE4
+│   │   ├── settlement.py      # Ekonomisk avräkning & utvärdering av budstrategier
+│   │   └── day_simulator.py   # 24-timmars dygns-/kalibreringssimulator & Merit Order-kurvbyggare
+│   └── web/
+│       ├── app.py             # Flask-API för sandbox, riktig data och producent-backtest
+│       └── templates/
+│           └── index.html     # Interaktiv dashboard (Merit Order, kablar, 24h & budlabb)
+├── demo.py                    # Terminal-demo (priser, kabelflöden, obalans & strategitävling)
+├── run_dashboard.py           # Startar webb-dashboarden på http://127.0.0.1:5050
+└── pyproject.toml             # Projektinfo och beroenden (numpy, scipy, rich, requests, flask)
 ```
 
 ### Designprinciper
@@ -60,8 +69,9 @@ elbud/
 
 ### Kom igång
 ```bash
-pip install -e .   # installerar elbud samt numpy, scipy och rich (gärna i en virtuell miljö)
-python demo.py
+pip install -e .        # installerar elbud samt beroenden (gärna i en virtuell miljö)
+python demo.py          # kör terminal-demot (Steg 1 & 2)
+python run_dashboard.py # startar interaktiva dashboarden på http://127.0.0.1:5050 (Steg 3 & 4)
 ```
 
 ---
@@ -93,6 +103,6 @@ Principen i **Elbud** är att skriva själva kärnan (marknadsmotorn och budopti
 
 - [x] **Steg 1 – Day-Ahead Grundmotor:** Elområden (SE1–SE4), fysiska kablar (med stöd för avbrott/flaskhalsar), svenska kraftslag, enskild producent med optimal kvantilkurva och LP-baserad marknadsclearing.
 - [x] **Steg 2 – Obalansavräkning & Utvärdering av Budstrategier:** Simulera vad som händer under leveranstimmen när faktisk produktion avviker från prognosen och jämför intäkter mellan naiv och optimal budgivning.
-- [ ] **Steg 3 – Riktig Data & Kalibrering:** Hämta faktiska väderdata, produktionsdata per kraftslag, överföringskapaciteter och priser för att kalibrera och validera regionmodellen.
-- [ ] **Steg 4 – Interaktiv Visualisering:** Grafiskt gränssnitt för att se Merit Order-kurvor, flöden på kablarna och den lilla producentens budkurva i realtid.
+- [x] **Steg 3 – Riktig Data & Kalibrering:** Hämta faktiska väderdata (Open-Meteo), riktiga spotpriser (Nord Pool) och riktiga obalanspriser (eSett) för SE1–SE4 och simulera/kalibrera 24-timmarsdygn.
+- [x] **Steg 4 – Interaktiv Visualisering:** Grafiskt webbgränssnitt (`run_dashboard.py`) med Merit Order-kurvor, klickbara kablar, 24h kalibrering mot riktig data och budlabb för enskilda producenter.
 - [ ] **Steg 5 – Nya Tillgångar & Marknader:** Batterier (BESS), Intraday-justeringar och stödtjänster (FCR/mFRR).

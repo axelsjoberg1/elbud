@@ -8,4 +8,4 @@ version = "0.1.0"
 description = "Marknadssimulator och budoptimerare för elmarknaden (SE1–SE4)"
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = ["numpy", "scipy", "rich"]
+dependencies = ["numpy", "scipy", "rich", "requests", "flask"]

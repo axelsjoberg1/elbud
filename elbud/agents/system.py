@@ -22,6 +22,16 @@ class WeatherAndSystemInputs:
     hydro_reservoir_fill: float = 0.65  # Magasinsfyllnad 0.0 - 1.0 (styr vattenvärdet!)
     nuclear_availability: float = 1.0   # 1.0 = alla 6 reaktorer (~6885 MW) i SE3 i drift
     gas_price_eur_mwh: float = 42.0     # Styr kontinentala priser och gaskraft/peakers
+    hour_of_day: int | None = None      # 0-23 för dygnsprofil på elförbrukningen (None = normal dagtimme)
+
+
+# Typisk svensk dygnsprofil för elförbrukning (låglast på natten, morgon- och kvällstopp)
+SWEDISH_HOURLY_LOAD_PROFILE = [
+    0.80, 0.77, 0.76, 0.76, 0.78, 0.84,  # 00-05: Natt
+    0.94, 1.05, 1.12, 1.12, 1.10, 1.08,  # 06-11: Morgontopp
+    1.06, 1.05, 1.04, 1.06, 1.12, 1.17,  # 12-17: Eftermiddag -> Kväll
+    1.16, 1.11, 1.05, 0.99, 0.92, 0.85,  # 18-23: Kvällstopp -> Avtagande
+]
 
 
 def build_swedish_system_bids(inp: WeatherAndSystemInputs) -> List[BidBlock]:
@@ -83,12 +93,17 @@ def build_swedish_system_bids(inp: WeatherAndSystemInputs) -> List[BidBlock]:
                                price_eur_mwh=round(inp.gas_price_eur_mwh * 2.4 + 45.0, 1), volume_mw=peaker_mw,
                                step_label="Spetslast"))
 
-    # 6. EFTERFRÅGAN / FÖRBRUKNING PER ELOMRÅDE (Ökar vid kyla, viss priskänslig industri)
+    # 6. EFTERFRÅGAN / FÖRBRUKNING PER ELOMRÅDE (Ökar vid kyla, dygnsrytm och priskänslig industri)
     base_load = {"SE1": 1600.0, "SE2": 2100.0, "SE3": 10200.0, "SE4": 3400.0}
+    diurnal_factor = (
+        SWEDISH_HOURLY_LOAD_PROFILE[inp.hour_of_day % 24]
+        if inp.hour_of_day is not None
+        else 1.0
+    )
     for z, load in base_load.items():
         temp = inp.temp_c_north if z in ("SE1", "SE2") else inp.temp_c_south
         heating_mw = max(0.0, (10.0 - temp) * (load * 0.025))
-        total_load = load + heating_mw
+        total_load = (load + heating_mw) * diurnal_factor
         # Hushåll och basindustri (betalar nästan vad som helst upp till pristaket 4000 EUR)
         blocks.append(BidBlock(f"load_{z}_inelastic", f"Basförbrukning {z}", "Förbrukning", z, "DEMAND",
                                price_eur_mwh=3000.0, volume_mw=total_load * 0.90, step_label="Oelastisk last"))
