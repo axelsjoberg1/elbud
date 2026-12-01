@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Elbud – Marknadssimulator & Optimal Budgivning (SE1–SE4)</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>" />
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
   <style>
     :root {
@@ -308,7 +309,7 @@
 </head>
 <body>
   <header>
-    <h1>⚡ Elbud <span class="badge">SE1–SE4 Marknadssimulator & Budlabb</span></h1>
+    <h1>⚡ Elbud <span class="badge">SE1–SE4 Marknadssimulator & Budlabb</span> <span class="badge" id="live-status" style="background:rgba(34,197,94,0.16);color:#4ade80;border-color:rgba(34,197,94,0.4);">Ansluter…</span></h1>
     <div class="tabs">
       <button class="tab-btn active" onclick="switchTab('sandbox', this)">1. System & Merit Order</button>
       <button class="tab-btn" onclick="switchTab('realday', this)">2. Riktig Data (24h Kalibrering)</button>
@@ -647,7 +648,21 @@
     let disabledCables = new Set();
     let lastSandboxData = null;
     let lastRealDayData = null;
-    let sandboxTimer = null;
+
+    // Single-flight kö: max 1 anrop åt gången per flik, 0 ms startfördröjning,
+    // inga avbrutna sockets och garanterat uppdatering LIVE medan man drar i sliders!
+    let sandboxBusy = false;
+    let sandboxDirty = false;
+    let plotRev = 0;
+
+    function setLiveStatus(text, isErr = false) {
+      const el = document.getElementById("live-status");
+      if (!el) return;
+      el.textContent = text;
+      el.style.color = isErr ? "#f87171" : "#4ade80";
+      el.style.borderColor = isErr ? "rgba(239,68,68,0.5)" : "rgba(34,197,94,0.4)";
+      el.style.background = isErr ? "rgba(239,68,68,0.16)" : "rgba(34,197,94,0.16)";
+    }
 
     function switchTab(tabId, btn) {
       document.querySelectorAll(".tab-pane").forEach(p => p.classList.remove("active"));
@@ -684,7 +699,7 @@
       if (lastSandboxData) renderSandboxZone(z);
     }
 
-    function runSandbox() {
+    function readSandboxInputs() {
       const hour = Number(document.getElementById("s-hour").value);
       const wn = Number(document.getElementById("s-wind-n").value);
       const ws = Number(document.getElementById("s-wind-s").value);
@@ -711,30 +726,58 @@
       document.getElementById("v-fi").textContent = fi + " €/MWh";
       document.getElementById("v-no1").textContent = no1 + " €/MWh";
 
-      clearTimeout(sandboxTimer);
-      sandboxTimer = setTimeout(async () => {
-        const res = await fetch("/api/simulate_hour", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            hour_of_day: hour,
-            wind_factor_north: wn / 100,
-            wind_factor_south: ws / 100,
-            solar_factor: sol / 100,
-            temp_c_north: tn,
-            temp_c_south: ts,
-            hydro_reservoir_fill: hydro / 100,
-            nuclear_availability: nuc / 100,
-            gas_price_eur_mwh: gas,
-            de_price_eur: de,
-            fi_price_eur: fi,
-            no1_price_eur: no1,
-            disabled_cables: Array.from(disabledCables)
-          })
-        });
-        lastSandboxData = await res.json();
-        updateSandboxUI();
-      }, 60);
+      return {
+        hour_of_day: hour,
+        wind_factor_north: wn / 100,
+        wind_factor_south: ws / 100,
+        solar_factor: sol / 100,
+        temp_c_north: tn,
+        temp_c_south: ts,
+        hydro_reservoir_fill: hydro / 100,
+        nuclear_availability: nuc / 100,
+        gas_price_eur_mwh: gas,
+        de_price_eur: de,
+        fi_price_eur: fi,
+        no1_price_eur: no1,
+        disabled_cables: Array.from(disabledCables)
+      };
+    }
+
+    async function runSandbox() {
+      readSandboxInputs();
+      if (sandboxBusy) {
+        sandboxDirty = true;
+        return;
+      }
+      sandboxBusy = true;
+      try {
+        do {
+          sandboxDirty = false;
+          const payload = readSandboxInputs();
+          const t0 = performance.now();
+          const res = await fetch("/api/simulate_hour", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+          });
+          if (!res.ok) {
+            setLiveStatus(`Serverfel (${res.status})`, true);
+            break;
+          }
+          const pyMs = res.headers.get("X-Elapsed-Ms") || "?";
+          lastSandboxData = await res.json();
+          const tNet = Math.round(performance.now() - t0);
+          const tDraw0 = performance.now();
+          updateSandboxUI();
+          const tDraw = Math.round(performance.now() - tDraw0);
+          setLiveStatus(`Live • Total ${tNet + tDraw} ms (Py ${pyMs} ms | Nät ${tNet} ms | Graf ${tDraw} ms)`);
+        } while (sandboxDirty);
+      } catch (err) {
+        console.error("Sandbox error:", err);
+        setLiveStatus("Ingen kontakt med servern", true);
+      } finally {
+        sandboxBusy = false;
+      }
     }
 
     function updateSandboxUI() {
@@ -818,10 +861,16 @@
 
       const layout = {
         ...PLOT_LAYOUT_BASE,
+        datarevision: ++plotRev,
         xaxis: { ...PLOT_LAYOUT_BASE.xaxis, title: "Ackumulerad Volym (MW)" },
         yaxis: { ...PLOT_LAYOUT_BASE.yaxis, title: "Pris (EUR/MWh)" }
       };
-      Plotly.react("merit-chart", traces, layout, { responsive: true });
+      if (typeof Plotly !== "undefined") {
+        Plotly.react("merit-chart", traces, layout, { displayModeBar: false });
+      } else {
+        document.getElementById("merit-chart").innerHTML =
+          "<p style='color:#f87171;padding:20px;'>Kunde inte ladda Plotly.js från CDN – kontrollera internetuppkopplingen.</p>";
+      }
 
       // Aktiveringstabell
       const rows = lastSandboxData.activated_by_zone[zone] || [];
@@ -846,44 +895,56 @@
     // =========================================================================
     // FLIK 2: RIKTIG DATA & 24H KALIBRERING
     // =========================================================================
-    let rdTimer = null;
-    function loadRealDay() {
-      const hydro = Number(document.getElementById("rd-hydro").value);
-      const nuc = Number(document.getElementById("rd-nuc").value);
-      const gas = Number(document.getElementById("rd-gas").value);
-      document.getElementById("v-rd-hydro").textContent = hydro + "%";
-      document.getElementById("v-rd-nuc").textContent = nuc + "%";
-      document.getElementById("v-rd-gas").textContent = gas + " €/MWh";
-
-      clearTimeout(rdTimer);
-      rdTimer = setTimeout(async () => {
-        const dateStr = document.getElementById("rd-date").value;
-        const errBox = document.getElementById("rd-error");
-        errBox.style.display = "none";
-        document.getElementById("rd-status").textContent = `Hämtar riktig data och simulerar 24 timmar för ${dateStr}...`;
-
-        const res = await fetch("/api/real_day", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            date: dateStr,
-            hydro_reservoir_fill: hydro / 100,
-            nuclear_availability: nuc / 100,
-            gas_price_eur_mwh: gas,
-            disabled_cables: Array.from(disabledCables)
-          })
-        });
-        const payload = await res.json();
-        if (!res.ok) {
-          errBox.textContent = payload.error || "Kunde inte hämta data.";
-          errBox.style.display = "block";
-          return;
-        }
-        lastRealDayData = payload;
-        document.getElementById("rd-status").innerHTML =
-          `<b>Datum:</b> ${payload.date} &nbsp;|&nbsp; <b>Datakällor:</b> ${payload.source_note}`;
-        renderRealDayCharts();
-      }, 120);
+    let rdBusy = false;
+    let rdDirty = false;
+    async function loadRealDay() {
+      const readRd = () => {
+        const hydro = Number(document.getElementById("rd-hydro").value);
+        const nuc = Number(document.getElementById("rd-nuc").value);
+        const gas = Number(document.getElementById("rd-gas").value);
+        document.getElementById("v-rd-hydro").textContent = hydro + "%";
+        document.getElementById("v-rd-nuc").textContent = nuc + "%";
+        document.getElementById("v-rd-gas").textContent = gas + " €/MWh";
+        return {
+          date: document.getElementById("rd-date").value,
+          hydro_reservoir_fill: hydro / 100,
+          nuclear_availability: nuc / 100,
+          gas_price_eur_mwh: gas,
+          disabled_cables: Array.from(disabledCables)
+        };
+      };
+      readRd();
+      if (rdBusy) { rdDirty = true; return; }
+      rdBusy = true;
+      const errBox = document.getElementById("rd-error");
+      try {
+        do {
+          rdDirty = false;
+          const body = readRd();
+          errBox.style.display = "none";
+          document.getElementById("rd-status").textContent = `Simulerar 24 timmar för ${body.date}...`;
+          const res = await fetch("/api/real_day", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body)
+          });
+          const payload = await res.json();
+          if (!res.ok) {
+            errBox.textContent = payload.error || "Kunde inte hämta data.";
+            errBox.style.display = "block";
+            break;
+          }
+          lastRealDayData = payload;
+          document.getElementById("rd-status").innerHTML =
+            `<b>Datum:</b> ${payload.date} &nbsp;|&nbsp; <b>Datakällor:</b> ${payload.source_note}`;
+          renderRealDayCharts();
+        } while (rdDirty);
+      } catch (err) {
+        errBox.textContent = "Nätverksfel vid hämtning av dygnsdata.";
+        errBox.style.display = "block";
+      } finally {
+        rdBusy = false;
+      }
     }
 
     function renderRealDayCharts() {
@@ -961,84 +1022,94 @@
     // =========================================================================
     // FLIK 3: ENSKILD PRODUCENT & OPTIMAL BUDGIVNING
     // =========================================================================
-    let prTimer = null;
-    function runProducerBenchmark() {
-      const cap = Number(document.getElementById("pr-cap").value);
-      const mc = Number(document.getElementById("pr-mc").value);
-      const unc = Number(document.getElementById("pr-unc").value);
-      const defP = Number(document.getElementById("pr-def").value);
-      const surP = Number(document.getElementById("pr-sur").value);
+    let prBusy = false;
+    let prDirty = false;
+    async function runProducerBenchmark() {
+      const readPr = () => {
+        const cap = Number(document.getElementById("pr-cap").value);
+        const mc = Number(document.getElementById("pr-mc").value);
+        const unc = Number(document.getElementById("pr-unc").value);
+        const defP = Number(document.getElementById("pr-def").value);
+        const surP = Number(document.getElementById("pr-sur").value);
+        document.getElementById("v-pr-cap").textContent = cap + " MW";
+        document.getElementById("v-pr-mc").textContent = mc.toFixed(1) + " €/MWh";
+        document.getElementById("v-pr-unc").textContent = unc + "%";
+        document.getElementById("v-pr-def").textContent = defP + " €/MWh";
+        document.getElementById("v-pr-sur").textContent = surP + " €/MWh";
+        return {
+          date: document.getElementById("pr-date").value,
+          zone: document.getElementById("pr-zone").value,
+          asset_type: document.getElementById("pr-type").value,
+          capacity_mw: cap,
+          marginal_cost_eur: mc,
+          forecast_uncertainty_pct: unc / 100,
+          deficit_penalty_eur: defP,
+          surplus_loss_eur: surP
+        };
+      };
+      readPr();
+      if (prBusy) { prDirty = true; return; }
+      prBusy = true;
+      const errBox = document.getElementById("pr-error");
+      try {
+        do {
+          prDirty = false;
+          const body = readPr();
+          errBox.style.display = "none";
+          const res = await fetch("/api/producer_benchmark", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body)
+          });
+          const payload = await res.json();
+          if (!res.ok) {
+            errBox.textContent = payload.error || "Kunde inte köra backtest.";
+            errBox.style.display = "block";
+            break;
+          }
 
-      document.getElementById("v-pr-cap").textContent = cap + " MW";
-      document.getElementById("v-pr-mc").textContent = mc.toFixed(1) + " €/MWh";
-      document.getElementById("v-pr-unc").textContent = unc + "%";
-      document.getElementById("v-pr-def").textContent = defP + " €/MWh";
-      document.getElementById("v-pr-sur").textContent = surP + " €/MWh";
+          document.getElementById("pr-status").innerHTML =
+            `<b>${payload.asset_name}</b> testad på <b>${payload.valid_hours} timmar</b> riktig svensk prisdata (${payload.date}) med 30 stokastiska väderutfall per timme.`;
+          document.getElementById("pr-peak-label").textContent =
+            `kl. ${payload.peak_hour} – Prognos P50: ${payload.peak_forecast_mean_mw} MW (±${payload.peak_forecast_std_mw} MW)`;
 
-      clearTimeout(prTimer);
-      prTimer = setTimeout(async () => {
-        const dateStr = document.getElementById("pr-date").value;
-        const zone = document.getElementById("pr-zone").value;
-        const assetType = document.getElementById("pr-type").value;
-        const errBox = document.getElementById("pr-error");
-        errBox.style.display = "none";
+          const colors = ["#94a3b8", "#f59e0b", "#22c55e"];
+          const curveTraces = payload.bid_curves.map((bc, idx) => ({
+            x: bc.prices,
+            y: bc.volumes_mw,
+            name: bc.name,
+            mode: "lines",
+            line: { color: colors[idx % colors.length], width: idx === 2 ? 3.5 : 2.2, shape: "hv" }
+          }));
+          if (typeof Plotly !== "undefined") {
+            Plotly.react("pr-curve-chart", curveTraces, {
+              ...PLOT_LAYOUT_BASE,
+              datarevision: ++plotRev,
+              xaxis: { ...PLOT_LAYOUT_BASE.xaxis, title: "Day-Ahead Spotpris π (EUR/MWh)" },
+              yaxis: { ...PLOT_LAYOUT_BASE.yaxis, title: "Avropad budvolym q (MW)" }
+            }, { displayModeBar: false });
+          }
 
-        const res = await fetch("/api/producer_benchmark", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            date: dateStr,
-            zone: zone,
-            asset_type: assetType,
-            capacity_mw: cap,
-            marginal_cost_eur: mc,
-            forecast_uncertainty_pct: unc / 100,
-            deficit_penalty_eur: defP,
-            surplus_loss_eur: surP
-          })
-        });
-        const payload = await res.json();
-        if (!res.ok) {
-          errBox.textContent = payload.error || "Kunde inte köra backtest.";
-          errBox.style.display = "block";
-          return;
-        }
-
-        document.getElementById("pr-status").innerHTML =
-          `<b>${payload.asset_name}</b> testad på <b>${payload.valid_hours} timmar</b> riktig svensk prisdata (${payload.date}) med 30 stokastiska väderutfall per timme.`;
-        document.getElementById("pr-peak-label").textContent =
-          `kl. ${payload.peak_hour} – Prognos P50: ${payload.peak_forecast_mean_mw} MW (±${payload.peak_forecast_std_mw} MW)`;
-
-        // Rita budkurvorna q(pi)
-        const colors = ["#94a3b8", "#f59e0b", "#22c55e"];
-        const curveTraces = payload.bid_curves.map((bc, idx) => ({
-          x: bc.prices,
-          y: bc.volumes_mw,
-          name: bc.name,
-          mode: "lines",
-          line: { color: colors[idx % colors.length], width: idx === 2 ? 3.5 : 2.2, shape: "hv" }
-        }));
-        Plotly.react("pr-curve-chart", curveTraces, {
-          ...PLOT_LAYOUT_BASE,
-          xaxis: { ...PLOT_LAYOUT_BASE.xaxis, title: "Day-Ahead Spotpris π (EUR/MWh)" },
-          yaxis: { ...PLOT_LAYOUT_BASE.yaxis, title: "Avropad budvolym q (MW)" }
-        }, { responsive: true });
-
-        // Resultattabell
-        const tbody = document.getElementById("pr-tbody");
-        tbody.innerHTML = payload.summaries.map((s, idx) => `
-          <tr style="${idx === 2 ? 'background:rgba(34,197,94,0.08);' : ''}">
-            <td><b>${s.strategy_name}</b></td>
-            <td style="color:var(--muted);">${s.dispatch_name}</td>
-            <td class="num">${s.da_sold_mwh.toFixed(1)}</td>
-            <td class="num">${s.actual_output_mwh.toFixed(1)}</td>
-            <td class="num">${s.da_revenue_eur.toFixed(0)} €</td>
-            <td class="num" style="color:${s.imbalance_cashflow_eur < 0 ? '#f87171' : '#4ade80'};">${s.imbalance_cashflow_eur >= 0 ? '+' : ''}${s.imbalance_cashflow_eur.toFixed(0)} €</td>
-            <td class="num" style="font-weight:800;color:#4ade80;">${s.net_profit_eur.toFixed(0)} €</td>
-            <td class="num" style="font-weight:700;color:#38bdf8;">${s.capture_price_eur_mwh.toFixed(2)} €/MWh</td>
-          </tr>
-        `).join("");
-      }, 120);
+          const tbody = document.getElementById("pr-tbody");
+          tbody.innerHTML = payload.summaries.map((s, idx) => `
+            <tr style="${idx === 2 ? 'background:rgba(34,197,94,0.08);' : ''}">
+              <td><b>${s.strategy_name}</b></td>
+              <td style="color:var(--muted);">${s.dispatch_name}</td>
+              <td class="num">${s.da_sold_mwh.toFixed(1)}</td>
+              <td class="num">${s.actual_output_mwh.toFixed(1)}</td>
+              <td class="num">${s.da_revenue_eur.toFixed(0)} €</td>
+              <td class="num" style="color:${s.imbalance_cashflow_eur < 0 ? '#f87171' : '#4ade80'};">${s.imbalance_cashflow_eur >= 0 ? '+' : ''}${s.imbalance_cashflow_eur.toFixed(0)} €</td>
+              <td class="num" style="font-weight:800;color:#4ade80;">${s.net_profit_eur.toFixed(0)} €</td>
+              <td class="num" style="font-weight:700;color:#38bdf8;">${s.capture_price_eur_mwh.toFixed(2)} €/MWh</td>
+            </tr>
+          `).join("");
+        } while (prDirty);
+      } catch (err) {
+        errBox.textContent = "Nätverksfel vid backtest.";
+        errBox.style.display = "block";
+      } finally {
+        prBusy = false;
+      }
     }
 
     // Starta Flik 1 direkt vid laddning

@@ -58,7 +58,7 @@ elbud/
 │       └── templates/
 │           └── index.html     # Interaktiv dashboard (Merit Order, kablar, 24h & budlabb)
 ├── demo.py                    # Terminal-demo (priser, kabelflöden, obalans & strategitävling)
-├── run_dashboard.py           # Startar webb-dashboarden på http://127.0.0.1:5050
+├── run_dashboard.py           # Startar webb-dashboarden på http://127.0.0.1:8050
 └── pyproject.toml             # Projektinfo och beroenden (numpy, scipy, rich, requests, flask)
 ```
 
@@ -71,7 +71,7 @@ elbud/
 ```bash
 pip install -e .        # installerar elbud samt beroenden (gärna i en virtuell miljö)
 python demo.py          # kör terminal-demot (Steg 1 & 2)
-python run_dashboard.py # startar interaktiva dashboarden på http://127.0.0.1:5050 (Steg 3 & 4)
+python run_dashboard.py # startar interaktiva dashboarden på http://127.0.0.1:8050 (Steg 3 & 4)
 ```
 
 ---

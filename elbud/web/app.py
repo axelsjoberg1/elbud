@@ -1,8 +1,12 @@
 """Flask-backend för Elbuds interaktiva marknadssimulator och budlabb."""
 
 from datetime import date, timedelta
+import logging
+import socket
+import threading
+import time
 from typing import Dict
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, g, jsonify, render_template, request
 
 from elbud.agents.system import WeatherAndSystemInputs, build_swedish_system_bids
 from elbud.grid.cables import create_swedish_grid
@@ -17,15 +21,30 @@ from elbud.market.day_simulator import (
 
 app = Flask(__name__, template_folder="templates")
 
-# Enkel minnescache per datum så att kalibrerings- och budreglage svarar omedelbart
+
+@app.before_request
+def _start_timer():
+    g._t0 = time.perf_counter()
+
+
+@app.after_request
+def _add_timing_header(response):
+    if hasattr(g, "_t0"):
+        ms = (time.perf_counter() - g._t0) * 1000.0
+        response.headers["X-Elapsed-Ms"] = f"{ms:.1f}"
+    return response
+
+# Trådsäker minnescache per datum så att parallella anrop aldrig dubbelhämtar externa API:er
 _REAL_DAY_CACHE: Dict[str, RealDayDataset] = {}
+_CACHE_LOCK = threading.Lock()
 
 
 def _get_cached_real_day(date_str: str) -> RealDayDataset:
-    if date_str not in _REAL_DAY_CACHE:
-        target = date.fromisoformat(date_str)
-        _REAL_DAY_CACHE[date_str] = fetch_real_swedish_day(target)
-    return _REAL_DAY_CACHE[date_str]
+    with _CACHE_LOCK:
+        if date_str not in _REAL_DAY_CACHE:
+            target = date.fromisoformat(date_str)
+            _REAL_DAY_CACHE[date_str] = fetch_real_swedish_day(target)
+        return _REAL_DAY_CACHE[date_str]
 
 
 @app.route("/")
@@ -182,6 +201,28 @@ def api_producer_benchmark():
     return jsonify(bench)
 
 
-def run_server(host: str = "127.0.0.1", port: int = 5050, debug: bool = False) -> None:
-    print(f"\n⚡ Elbud Dashboard startad på http://{host}:{port}\n")
-    app.run(host=host, port=port, debug=debug)
+def _check_port_free(host: str, port: int) -> None:
+    """Kontrollerar på Windows/Unix att ingen annan process redan ligger och håller porten."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        try:
+            s.bind((host, port))
+        except OSError as exc:
+            raise SystemExit(
+                f"Port {port} används redan av en annan process! Stäng den gamla servern först."
+            ) from exc
+
+
+def run_server(host: str = "127.0.0.1", port: int = 8050, debug: bool = False) -> None:
+    _check_port_free(host, port)
+    print(f"\nElbud Dashboard startad på http://{host}:{port}\n", flush=True)
+    if not debug:
+        try:
+            from waitress import serve
+            serve(app, host=host, port=port, threads=6, channel_timeout=30)
+            return
+        except ImportError:
+            pass
+    logging.getLogger("werkzeug").setLevel(logging.WARNING)
+    app.run(host=host, port=port, debug=debug, threaded=True, use_reloader=False)

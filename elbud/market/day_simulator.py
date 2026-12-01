@@ -19,11 +19,10 @@ from elbud.agents.system import WeatherAndSystemInputs, build_swedish_system_bid
 from elbud.grid.cables import PowerGrid
 from elbud.inputs.market_data import RealDayDataset
 from elbud.market.clearing import MarketClearingResult, clear_day_ahead_market
-from elbud.market.curve import BidBlock
+from elbud.market.curve import BidBlock, cleared_volume_at_price
 from elbud.market.settlement import (
     HourlySettlement,
     StrategyBenchmarkSummary,
-    settle_producer_hour,
     summarize_benchmark,
 )
 
@@ -325,25 +324,53 @@ def benchmark_producer_on_real_day(
         std_mw = max(0.05, mean_mw * forecast_uncertainty_pct)
         forecast = ProductionForecast(mean_mw=mean_mw, std_mw=std_mw, max_mw=capacity_mw)
 
+        # Beräkna budkurvan och avropad Day-Ahead-volym EN gång per timme (istället för n_trials gånger!)
+        cleared_by_comp = []
+        for bid_strat, _ in competitors:
+            blocks = bid_strat.generate_bids(asset, forecast)
+            cleared_by_comp.append(round(cleared_volume_at_price(blocks, spot_p), 3))
+
         # Korrelera delvis producentens prognosfel med systemets faktiska reglerriktning (dir_series[h])
         # dir > 0 betyder uppreglering (systemet saknar el -> vinden blåste ofta mindre än prognos)
         sys_dir = dir_series[h] if h < len(dir_series) else 0.0
         bias_shift = -0.35 * std_mw * np.sign(sys_dir) if abs(sys_dir) > 0.1 else 0.0
 
-        for _ in range(n_trials):
-            err = float(rng.normal(bias_shift, std_mw))
-            actual_mw = max(0.0, min(capacity_mw, mean_mw + err))
+        errs = rng.normal(bias_shift, std_mw, size=n_trials)
+        for err in errs:
+            actual_mw = max(0.0, min(capacity_mw, mean_mw + float(err)))
             for idx, (bid_strat, disp_pol) in enumerate(competitors):
-                rec = settle_producer_hour(
-                    asset=asset,
-                    forecast=forecast,
-                    bidding_strategy=bid_strat,
-                    dispatch_policy=disp_pol,
-                    spot_price_eur=spot_p,
-                    imbalance_price_eur=imb_p,
-                    available_weather_mw=actual_mw,
+                q_da = cleared_by_comp[idx]
+                w_act = round(
+                    disp_pol.decide_output_mw(
+                        asset=asset,
+                        available_weather_mw=actual_mw,
+                        cleared_da_mw=q_da,
+                        spot_price_eur=spot_p,
+                        imbalance_price_eur=imb_p,
+                    ),
+                    3,
                 )
-                records_by_comp[idx].append(rec)
+                imb_mw = round(w_act - q_da, 3)
+                da_rev = q_da * spot_p
+                imb_cf = imb_mw * imb_p
+                cost = w_act * asset.marginal_cost_eur
+                records_by_comp[idx].append(
+                    HourlySettlement(
+                        strategy_name=bid_strat.name,
+                        dispatch_name=disp_pol.name,
+                        spot_price_eur=spot_p,
+                        imbalance_price_eur=imb_p,
+                        forecast_p50_mw=mean_mw,
+                        cleared_da_mw=q_da,
+                        available_weather_mw=round(actual_mw, 3),
+                        actual_output_mw=w_act,
+                        imbalance_mw=imb_mw,
+                        da_revenue_eur=round(da_rev, 2),
+                        imbalance_cashflow_eur=round(imb_cf, 2),
+                        production_cost_eur=round(cost, 2),
+                        net_profit_eur=round(da_rev + imb_cf - cost, 2),
+                    )
+                )
 
     summaries: List[Dict] = []
     if valid_hours > 0:
