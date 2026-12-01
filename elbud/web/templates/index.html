@@ -535,20 +535,16 @@
     </section>
 
     <!-- ============================================================
-         FLIK 3: ENSKILD PRODUCENT & OPTIMAL BUDGIVNING (MIKRO)
+         FLIK 3: ENSKILD PRODUCENT – SPÅR A (ENSEMBLE + CVaR + FLERDYGNS-BACKTEST)
          ============================================================ -->
     <section id="tab-producer" class="tab-pane">
       <div class="layout-2col">
         <aside>
           <div class="card">
-            <h2>Din Anläggning & Budstrategi</h2>
-            <div class="control-row">
-              <label>Testdygn (riktiga priser & väder)</label>
-              <input type="date" id="pr-date" value="{{ default_date }}" />
-            </div>
+            <h2>Din Anläggning (Spår A)</h2>
             <div class="control-row">
               <label>Elområde</label>
-              <select id="pr-zone" onchange="runProducerBenchmark()">
+              <select id="pr-zone" onchange="refreshProducerTab()">
                 <option value="SE1">SE1 – Luleå</option>
                 <option value="SE2">SE2 – Sundsvall</option>
                 <option value="SE3" selected>SE3 – Stockholm</option>
@@ -557,63 +553,119 @@
             </div>
             <div class="control-row">
               <label>Kraftslag</label>
-              <select id="pr-type" onchange="runProducerBenchmark()">
+              <select id="pr-type" onchange="refreshProducerTab()">
                 <option value="wind" selected>Vindkraftspark</option>
                 <option value="solar">Solcellspark</option>
               </select>
             </div>
             <div class="control-row">
               <label>Installerad effekt <span class="val" id="v-pr-cap">10 MW</span></label>
-              <input type="range" id="pr-cap" min="1" max="50" step="1" value="10" oninput="runProducerBenchmark()" />
+              <input type="range" id="pr-cap" min="1" max="50" step="1" value="10" oninput="refreshProducerTab()" />
             </div>
             <div class="control-row">
               <label>Rörlig marginalkostnad <span class="val" id="v-pr-mc">1.5 €/MWh</span></label>
-              <input type="range" id="pr-mc" min="-10" max="15" step="0.5" value="1.5" oninput="runProducerBenchmark()" />
-            </div>
-            <div class="control-row">
-              <label>Prognososäkerhet (Std) <span class="val" id="v-pr-unc">22%</span></label>
-              <input type="range" id="pr-unc" min="5" max="45" step="1" value="22" oninput="runProducerBenchmark()" />
+              <input type="range" id="pr-mc" min="-10" max="15" step="0.5" value="1.5" oninput="refreshProducerTab()" />
             </div>
 
-            <h3>Newsvendor-parametrar (Obalansrisk)</h3>
+            <h3>Stokastisk LP / CVaR-Optimerare</h3>
             <div class="control-row">
-              <label>Straff vid underskott (ψ⁻) <span class="val" id="v-pr-def">38 €/MWh</span></label>
-              <input type="range" id="pr-def" min="5" max="100" step="1" value="38" oninput="runProducerBenchmark()" />
+              <label>Riskvilja β (0=Max vinst, 1=Max CVaR-skydd) <span class="val" id="v-pr-beta">0.35</span></label>
+              <input type="range" id="pr-beta" min="0" max="100" step="5" value="35" oninput="refreshProducerTab()" />
             </div>
             <div class="control-row">
-              <label>Förlust vid överskott (ψ⁺) <span class="val" id="v-pr-sur">14 €/MWh</span></label>
-              <input type="range" id="pr-sur" min="5" max="100" step="1" value="14" oninput="runProducerBenchmark()" />
+              <label>Inspektera timme (morgondagens budkurva) <span class="val" id="v-pr-hr">12:00</span></label>
+              <input type="range" id="pr-hr" min="0" max="23" step="1" value="12" oninput="runEnsembleBid()" />
             </div>
-            <button class="btn-primary" onclick="runProducerBenchmark()">Kör 24h Backtest på Riktig Data</button>
+
+            <h3>Flerdygns-backtest (Riktig Svensk Data)</h3>
+            <div class="control-row">
+              <label>Antal riktiga dagar (Träning + Test) <span class="val" id="v-pr-days">14 dagar</span></label>
+              <input type="range" id="pr-days" min="8" max="24" step="2" value="14" oninput="document.getElementById('v-pr-days').textContent = this.value + ' dagar'" />
+            </div>
+            <div class="control-row">
+              <label>Prognososäkerhet i backtest <span class="val" id="v-pr-unc">22%</span></label>
+              <input type="range" id="pr-unc" min="8" max="40" step="2" value="22" oninput="document.getElementById('v-pr-unc').textContent = this.value + '%'" />
+            </div>
+            <button class="btn-primary" onclick="runMultidayBacktest()">Kör Flerdygns-backtest (Out-of-Sample)</button>
+            <button class="btn-secondary" style="width:100%;margin-top:8px;" onclick="runEnsembleBid()">Uppdatera Morgondagens Ensemble-bud</button>
           </div>
         </aside>
 
         <div>
           <div id="pr-error" class="error-banner"></div>
-          <div id="pr-status" class="status-banner">Jämför Naiv P50-budgivning mot Prisgolv och Matematiskt Optimal Kvantilkurva på verkliga Nord Pool- och eSett-priser.</div>
+          <div id="pr-status" class="status-banner">Laddar 50 riktiga ECMWF-väderscenarier för imorgon och kalibrerar mot eSett-obalansdata...</div>
+
+          <div class="metrics-row">
+            <div class="metric-box">
+              <div class="m-label">Empirisk ψ⁻ (eSett Uppreglering)</div>
+              <div class="m-val" id="e-psi-up" style="color:var(--red);">–</div>
+            </div>
+            <div class="metric-box">
+              <div class="m-label">Empirisk ψ⁺ (eSett Nedreglering)</div>
+              <div class="m-val" id="e-psi-down" style="color:var(--amber);">–</div>
+            </div>
+            <div class="metric-box">
+              <div class="m-label">Upp- vs. Nedreglering</div>
+              <div class="m-val" id="e-probs" style="font-size:1.0rem;">–</div>
+            </div>
+            <div class="metric-box">
+              <div class="m-label">Empirisk Newsvendor-kvantil</div>
+              <div class="m-val" id="e-qopt" style="color:var(--accent);">–</div>
+            </div>
+          </div>
 
           <div class="card">
-            <h2>Day-Ahead Budkurvor q(π) vid Dygnsmax (<span id="pr-peak-label" style="color:var(--accent);">–</span>)</h2>
+            <h2>1. Morgondagens 50 ECMWF-väderscenarier & Optimal Day-Ahead-volym (<span id="ens-date-title" style="color:var(--accent);">–</span>)</h2>
+            <div id="pr-ens-chart" class="chart-box-sm"></div>
+          </div>
+
+          <div class="card">
+            <h2>2. Optimerad Day-Ahead Budkurva q(π) inför imorgon kl. <span id="pr-hr-label" style="color:var(--accent);">12:00</span></h2>
             <div id="pr-curve-chart" class="chart-box-sm"></div>
           </div>
 
           <div class="card">
-            <h2>24-timmars Strategijämförelse på Verkliga Spot- & eSett-Obalanspriser</h2>
-            <div style="overflow-x:auto;">
+            <h2>3. Flerdygns-backtest (Out-of-Sample på riktiga Nord Pool + eSett-priser + 1.35 €/MWh obalansavgift)</h2>
+            <div id="bt-status" style="font-size:0.81rem;color:var(--muted);margin-bottom:10px;">
+              Klicka på <b>Kör Flerdygns-backtest</b> i vänstermenyn för att jämföra de 4 strategierna dag för dag (cachas lokalt i <code>data/cache/</code>).
+            </div>
+            <div id="pr-bt-chart" class="chart-box-sm"></div>
+            <div style="overflow-x:auto;margin-top:12px;">
               <table>
                 <thead>
                   <tr>
                     <th>Budstrategi (Day-Ahead)</th>
                     <th>Styrstrategi (Real-Time)</th>
                     <th class="num">Sålt DA (MWh)</th>
-                    <th class="num">Producerat (MWh)</th>
-                    <th class="num">DA-Intäkt (€)</th>
-                    <th class="num">Obalansnetto (€)</th>
+                    <th class="num">Obalans (|MWh|)</th>
+                    <th class="num">eSett-avgift</th>
                     <th class="num">Nettovinst (€)</th>
                     <th class="num">Capture Price</th>
+                    <th class="num">CVaR 10% (€/h)</th>
                   </tr>
                 </thead>
                 <tbody id="pr-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>4. Morgondagens Nord Pool Budmatris (Före kl. 12:00)</h2>
+            <div style="overflow-x:auto;max-height:300px;overflow-y:auto;">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Timme</th>
+                    <th class="num">ECMWF P10</th>
+                    <th class="num">ECMWF P50</th>
+                    <th class="num">ECMWF P90</th>
+                    <th class="num">Osäkerhet</th>
+                    <th class="num">Bud @ Marg.kostn</th>
+                    <th class="num">Bud @ 35 €</th>
+                    <th class="num">Bud @ 105 €</th>
+                  </tr>
+                </thead>
+                <tbody id="ens-matrix-tbody"></tbody>
               </table>
             </div>
           </div>
@@ -671,7 +723,10 @@
       btn.classList.add("active");
 
       if (tabId === "realday" && !lastRealDayData) loadRealDay();
-      if (tabId === "producer") runProducerBenchmark();
+      if (tabId === "producer" && !lastEnsembleLoaded) {
+        lastEnsembleLoaded = true;
+        runEnsembleBid();
+      }
     }
 
     function toggleCable(cableId) {
@@ -1020,66 +1075,113 @@
     }
 
     // =========================================================================
-    // FLIK 3: ENSKILD PRODUCENT & OPTIMAL BUDGIVNING
+    // FLIK 3: SPÅR A – ENSEMBLE-BUD FÖR IMORGON + FLERDYGNS-BACKTEST
     // =========================================================================
-    let prBusy = false;
-    let prDirty = false;
-    async function runProducerBenchmark() {
-      const readPr = () => {
-        const cap = Number(document.getElementById("pr-cap").value);
-        const mc = Number(document.getElementById("pr-mc").value);
-        const unc = Number(document.getElementById("pr-unc").value);
-        const defP = Number(document.getElementById("pr-def").value);
-        const surP = Number(document.getElementById("pr-sur").value);
-        document.getElementById("v-pr-cap").textContent = cap + " MW";
-        document.getElementById("v-pr-mc").textContent = mc.toFixed(1) + " €/MWh";
-        document.getElementById("v-pr-unc").textContent = unc + "%";
-        document.getElementById("v-pr-def").textContent = defP + " €/MWh";
-        document.getElementById("v-pr-sur").textContent = surP + " €/MWh";
-        return {
-          date: document.getElementById("pr-date").value,
-          zone: document.getElementById("pr-zone").value,
-          asset_type: document.getElementById("pr-type").value,
-          capacity_mw: cap,
-          marginal_cost_eur: mc,
-          forecast_uncertainty_pct: unc / 100,
-          deficit_penalty_eur: defP,
-          surplus_loss_eur: surP
-        };
+    let lastEnsembleLoaded = false;
+    let ensBusy = false;
+    let ensDirty = false;
+    let btBusy = false;
+
+    function readProducerInputs() {
+      const cap = Number(document.getElementById("pr-cap").value);
+      const mc = Number(document.getElementById("pr-mc").value);
+      const beta = Number(document.getElementById("pr-beta").value) / 100;
+      const hr = Number(document.getElementById("pr-hr").value);
+      const days = Number(document.getElementById("pr-days").value);
+      const unc = Number(document.getElementById("pr-unc").value);
+
+      document.getElementById("v-pr-cap").textContent = cap + " MW";
+      document.getElementById("v-pr-mc").textContent = mc.toFixed(1) + " €/MWh";
+      document.getElementById("v-pr-beta").textContent = beta.toFixed(2);
+      document.getElementById("v-pr-hr").textContent = String(hr).padStart(2, "0") + ":00";
+      document.getElementById("v-pr-days").textContent = days + " dagar";
+      document.getElementById("v-pr-unc").textContent = unc + "%";
+
+      return {
+        zone: document.getElementById("pr-zone").value,
+        asset_type: document.getElementById("pr-type").value,
+        capacity_mw: cap,
+        marginal_cost_eur: mc,
+        risk_aversion_beta: beta,
+        inspect_hour: hr,
+        n_days: days,
+        forecast_uncertainty_pct: unc / 100
       };
-      readPr();
-      if (prBusy) { prDirty = true; return; }
-      prBusy = true;
+    }
+
+    function refreshProducerTab() {
+      runEnsembleBid();
+    }
+
+    async function runEnsembleBid() {
+      readProducerInputs();
+      if (ensBusy) { ensDirty = true; return; }
+      ensBusy = true;
       const errBox = document.getElementById("pr-error");
       try {
         do {
-          prDirty = false;
-          const body = readPr();
+          ensDirty = false;
+          const body = readProducerInputs();
           errBox.style.display = "none";
-          const res = await fetch("/api/producer_benchmark", {
+          const res = await fetch("/api/tomorrow_ensemble_bid", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body)
           });
-          const payload = await res.json();
+          const d = await res.json();
           if (!res.ok) {
-            errBox.textContent = payload.error || "Kunde inte köra backtest.";
+            errBox.textContent = d.error || "Kunde inte hämta ensemble-prognos.";
             errBox.style.display = "block";
             break;
           }
 
-          document.getElementById("pr-status").innerHTML =
-            `<b>${payload.asset_name}</b> testad på <b>${payload.valid_hours} timmar</b> riktig svensk prisdata (${payload.date}) med 30 stokastiska väderutfall per timme.`;
-          document.getElementById("pr-peak-label").textContent =
-            `kl. ${payload.peak_hour} – Prognos P50: ${payload.peak_forecast_mean_mw} MW (±${payload.peak_forecast_std_mw} MW)`;
+          const st = d.empirical_stats;
+          document.getElementById("e-psi-up").textContent = `+${st.mean_up_penalty_eur.toFixed(1)} €/MWh`;
+          document.getElementById("e-psi-down").textContent = `−${st.mean_down_loss_eur.toFixed(1)} €/MWh`;
+          document.getElementById("e-probs").textContent = `${st.prob_up_reg_pct}% upp / ${st.prob_down_reg_pct}% ned`;
+          document.getElementById("e-qopt").textContent = `P${Math.round(st.empirical_quantile_pct)}`;
 
-          const colors = ["#94a3b8", "#f59e0b", "#22c55e"];
-          const curveTraces = payload.bid_curves.map((bc, idx) => ({
+          document.getElementById("pr-status").innerHTML =
+            `<b>${d.asset_name}</b> • <b>${d.n_members} riktiga ECMWF-väderscenarier</b> för imorgon (<b>${d.target_date}</b>, ${d.location_name}) + eSett-kalibrering (${st.n_hours} timmar).`;
+          document.getElementById("ens-date-title").textContent = `${d.target_date} (${d.location_name})`;
+          document.getElementById("pr-hr-label").textContent = d.inspect_hour;
+
+          // Graf 1: Ensemble-fläkt (15 medlemmar + P10/P50/P90 + LP-optimerat bud)
+          const ensTraces = [];
+          for (let i = 0; i < d.sample_members.length; i++) {
+            ensTraces.push({
+              x: d.hours,
+              y: d.sample_members[i],
+              mode: "lines",
+              showlegend: i === 0,
+              name: "ECMWF-medlemmar (exempel)",
+              line: { color: "rgba(56,189,248,0.18)", width: 1 },
+              hoverinfo: "skip"
+            });
+          }
+          ensTraces.push(
+            { x: d.hours, y: d.summary.p90, name: "P90 (Optimistisk)", mode: "lines", line: { color: "#38bdf8", width: 1.5, dash: "dot" } },
+            { x: d.hours, y: d.summary.p50, name: "P50 (Median)", mode: "lines", line: { color: "#f8fafc", width: 2.5 } },
+            { x: d.hours, y: d.summary.p10, name: "P10 (Försiktig)", mode: "lines", line: { color: "#f59e0b", width: 1.5, dash: "dot" } },
+            { x: d.hours, y: d.opt_bid_at_35, name: "Optimerat CVaR-bud (@ 35 €)", mode: "lines+markers", line: { color: "#22c55e", width: 3 } }
+          );
+          if (typeof Plotly !== "undefined") {
+            Plotly.react("pr-ens-chart", ensTraces, {
+              ...PLOT_LAYOUT_BASE,
+              datarevision: ++plotRev,
+              xaxis: { ...PLOT_LAYOUT_BASE.xaxis, title: `Morgondagens timmar (${d.target_date})` },
+              yaxis: { ...PLOT_LAYOUT_BASE.yaxis, title: "Produktion / Budvolym (MW)" }
+            }, { displayModeBar: false });
+          }
+
+          // Graf 2: Budkurvor för den inspekterade timmen
+          const colors = ["#94a3b8", "#f59e0b", "#38bdf8", "#22c55e"];
+          const curveTraces = d.inspect_curves.map((bc, idx) => ({
             x: bc.prices,
             y: bc.volumes_mw,
             name: bc.name,
             mode: "lines",
-            line: { color: colors[idx % colors.length], width: idx === 2 ? 3.5 : 2.2, shape: "hv" }
+            line: { color: colors[idx % colors.length], width: idx === 3 ? 3.5 : 2.2, shape: "hv" }
           }));
           if (typeof Plotly !== "undefined") {
             Plotly.react("pr-curve-chart", curveTraces, {
@@ -1090,25 +1192,85 @@
             }, { displayModeBar: false });
           }
 
-          const tbody = document.getElementById("pr-tbody");
-          tbody.innerHTML = payload.summaries.map((s, idx) => `
-            <tr style="${idx === 2 ? 'background:rgba(34,197,94,0.08);' : ''}">
-              <td><b>${s.strategy_name}</b></td>
-              <td style="color:var(--muted);">${s.dispatch_name}</td>
-              <td class="num">${s.da_sold_mwh.toFixed(1)}</td>
-              <td class="num">${s.actual_output_mwh.toFixed(1)}</td>
-              <td class="num">${s.da_revenue_eur.toFixed(0)} €</td>
-              <td class="num" style="color:${s.imbalance_cashflow_eur < 0 ? '#f87171' : '#4ade80'};">${s.imbalance_cashflow_eur >= 0 ? '+' : ''}${s.imbalance_cashflow_eur.toFixed(0)} €</td>
-              <td class="num" style="font-weight:800;color:#4ade80;">${s.net_profit_eur.toFixed(0)} €</td>
-              <td class="num" style="font-weight:700;color:#38bdf8;">${s.capture_price_eur_mwh.toFixed(2)} €/MWh</td>
+          // Tabell 4: Morgondagens 24h Nord Pool-budmatris
+          document.getElementById("ens-matrix-tbody").innerHTML = d.bid_matrix.map(r => `
+            <tr style="${r.hour === d.inspect_hour ? 'background:rgba(56,189,248,0.12);' : ''}">
+              <td><b>${r.hour}</b></td>
+              <td class="num">${r.p10_mw.toFixed(2)} MW</td>
+              <td class="num"><b>${r.p50_mw.toFixed(2)} MW</b></td>
+              <td class="num">${r.p90_mw.toFixed(2)} MW</td>
+              <td class="num" style="color:var(--amber);">±${(r.spread_mw / 2).toFixed(2)} MW</td>
+              <td class="num" style="color:#4ade80;font-weight:700;">${r.bid_at_mc_mw.toFixed(2)} MW</td>
+              <td class="num" style="color:#4ade80;font-weight:700;">${r.bid_at_35_mw.toFixed(2)} MW</td>
+              <td class="num" style="color:#38bdf8;font-weight:700;">${r.bid_at_105_mw.toFixed(2)} MW</td>
             </tr>
           `).join("");
-        } while (prDirty);
+        } while (ensDirty);
       } catch (err) {
-        errBox.textContent = "Nätverksfel vid backtest.";
+        errBox.textContent = "Nätverksfel vid hämtning av ECMWF-ensemble.";
         errBox.style.display = "block";
       } finally {
-        prBusy = false;
+        ensBusy = false;
+      }
+    }
+
+    async function runMultidayBacktest() {
+      if (btBusy) return;
+      btBusy = true;
+      const body = readProducerInputs();
+      const errBox = document.getElementById("pr-error");
+      errBox.style.display = "none";
+      document.getElementById("bt-status").textContent =
+        `Kör flerdygns-backtest på ${body.n_days} riktiga svenska dagar (första hämtningen tar några sekunder, sedan cachas dagarna lokalt)...`;
+      try {
+        const res = await fetch("/api/multiday_backtest", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body)
+        });
+        const d = await res.json();
+        if (!res.ok) {
+          errBox.textContent = d.error || "Backtest misslyckades.";
+          errBox.style.display = "block";
+          return;
+        }
+        document.getElementById("bt-status").innerHTML =
+          `<b>Träningsperiod (eSett-kalibrering):</b> ${d.train_period} &nbsp;|&nbsp; <b>Out-of-Sample Testperiod:</b> ${d.test_period}`;
+
+        const colors = ["#94a3b8", "#f59e0b", "#38bdf8", "#22c55e"];
+        const btTraces = d.cumulative_series.map((s, idx) => ({
+          x: d.test_dates,
+          y: s.cumulative_eur,
+          name: s.name,
+          mode: "lines+markers",
+          line: { color: colors[idx % colors.length], width: idx === 3 ? 3.5 : 2.2 }
+        }));
+        if (typeof Plotly !== "undefined") {
+          Plotly.react("pr-bt-chart", btTraces, {
+            ...PLOT_LAYOUT_BASE,
+            datarevision: ++plotRev,
+            xaxis: { ...PLOT_LAYOUT_BASE.xaxis, title: "Testdag (Out-of-Sample)" },
+            yaxis: { ...PLOT_LAYOUT_BASE.yaxis, title: "Kumulativ Nettovinst (EUR)" }
+          }, { displayModeBar: false });
+        }
+
+        document.getElementById("pr-tbody").innerHTML = d.summaries.map((s, idx) => `
+          <tr style="${idx === 3 ? 'background:rgba(34,197,94,0.09);' : ''}">
+            <td><b>${s.strategy_name}</b></td>
+            <td style="color:var(--muted);">${s.dispatch_name}</td>
+            <td class="num">${s.da_sold_mwh.toFixed(1)}</td>
+            <td class="num">${s.abs_imbalance_mwh.toFixed(1)}</td>
+            <td class="num" style="color:#f87171;">−${s.imbalance_fee_eur.toFixed(0)} €</td>
+            <td class="num" style="font-weight:800;color:#4ade80;">${s.net_profit_eur.toFixed(0)} €</td>
+            <td class="num" style="font-weight:700;color:#38bdf8;">${s.capture_price_eur_mwh.toFixed(2)} €/MWh</td>
+            <td class="num" style="color:${s.hourly_cvar10_eur < 0 ? '#f87171' : '#cbd5e1'};">${s.hourly_cvar10_eur.toFixed(1)} €</td>
+          </tr>
+        `).join("");
+      } catch (err) {
+        errBox.textContent = "Nätverksfel under flerdygns-backtest.";
+        errBox.style.display = "block";
+      } finally {
+        btBusy = false;
       }
     }
 

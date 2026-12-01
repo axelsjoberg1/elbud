@@ -42,17 +42,20 @@ elbud/
 │   │   └── cables.py          # Elområden (SE1-SE4) samt enskilda fysiska kablar & snitt
 │   ├── inputs/
 │   │   ├── weather.py         # Open-Meteo väderdata (vind 100 m, sol, temp) & fysikmodeller
+│   │   ├── ensemble.py        # 50 riktiga ECMWF-väderscenarier för morgondagen (Open-Meteo Ensemble)
 │   │   └── market_data.py     # Faktiska Nord Pool-spotpriser & eSett-obalanspriser i SE1–SE4
 │   ├── agents/
 │   │   ├── system.py          # Makro: alla kraftslag och all förbrukning i SE1–SE4 + dygnsprofil
 │   │   ├── small_producer.py  # Mikro: en enskild producent och dess budkurva
-│   │   └── strategies.py      # Utbytbara Budstrategier (Day-Ahead) & Styrstrategier (Real-Time)
+│   │   ├── strategies.py      # Utbytbara Budstrategier (Day-Ahead) & Styrstrategier (Real-Time)
+│   │   └── stochastic_optimizer.py # Spår A: Empirisk eSett-modell + Stokastisk LP / CVaR-budoptimerare
 │   ├── market/
 │   │   ├── curve.py           # BidBlock: ett pris/volym-steg (en budkurva = en lista av BidBlock)
 │   │   ├── clearing.py        # Börsmotor (LP-baserad marknadsclearing med dualpriser)
 │   │   ├── imbalance.py       # Systemets obalansmarknad & realtids-obalanspriser i SE1–SE4
 │   │   ├── settlement.py      # Ekonomisk avräkning & utvärdering av budstrategier
-│   │   └── day_simulator.py   # 24-timmars dygns-/kalibreringssimulator & Merit Order-kurvbyggare
+│   │   ├── day_simulator.py   # 24-timmars dygns-/kalibreringssimulator & Merit Order-kurvbyggare
+│   │   └── backtester.py      # Flerdygns-backtest (out-of-sample) med lokal diskcache (data/cache/)
 │   └── web/
 │       ├── app.py             # Flask-API för sandbox, riktig data och producent-backtest
 │       └── templates/
@@ -71,7 +74,10 @@ elbud/
 ```bash
 pip install -e .        # installerar elbud samt beroenden (gärna i en virtuell miljö)
 python demo.py          # kör terminal-demot (Steg 1 & 2)
-python run_dashboard.py # startar interaktiva dashboarden på http://127.0.0.1:8050 (Steg 3 & 4)
+python run_dashboard.py # startar interaktiva dashboarden på http://127.0.0.1:8050 (Steg 3, 4 & Spår A)
+
+# För 24/7-server (nåbar från andra enheter på hemnätverket):
+python run_dashboard.py --host 0.0.0.0 --port 8050
 ```
 
 ---

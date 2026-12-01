@@ -8,9 +8,26 @@ import time
 from typing import Dict
 from flask import Flask, g, jsonify, render_template, request
 
+from elbud.agents.stochastic_optimizer import (
+    EmpiricalImbalanceModel,
+    EmpiricalNewsvendorStrategy,
+    StochasticCVaRCurveStrategy,
+)
+from elbud.agents.strategies import (
+    NaiveP50Strategy,
+    PriceFloorP50Strategy,
+    ProducerAsset,
+    ProductionForecast,
+)
 from elbud.agents.system import WeatherAndSystemInputs, build_swedish_system_bids
 from elbud.grid.cables import create_swedish_grid
-from elbud.inputs.market_data import RealDayDataset, fetch_real_swedish_day
+from elbud.inputs.ensemble import EnsembleForecastDay, fetch_tomorrow_ensemble
+from elbud.inputs.market_data import RealDayDataset
+from elbud.market.backtester import (
+    load_or_fetch_day,
+    load_recent_swedish_days,
+    run_multiday_backtest,
+)
 from elbud.market.clearing import clear_day_ahead_market
 from elbud.market.day_simulator import (
     CalibrationParams,
@@ -34,8 +51,9 @@ def _add_timing_header(response):
         response.headers["X-Elapsed-Ms"] = f"{ms:.1f}"
     return response
 
-# Trådsäker minnescache per datum så att parallella anrop aldrig dubbelhämtar externa API:er
+# Trådsäker minnescache (backad av diskcache i data/cache/)
 _REAL_DAY_CACHE: Dict[str, RealDayDataset] = {}
+_ENSEMBLE_CACHE: Dict[str, EnsembleForecastDay] = {}
 _CACHE_LOCK = threading.Lock()
 
 
@@ -43,8 +61,16 @@ def _get_cached_real_day(date_str: str) -> RealDayDataset:
     with _CACHE_LOCK:
         if date_str not in _REAL_DAY_CACHE:
             target = date.fromisoformat(date_str)
-            _REAL_DAY_CACHE[date_str] = fetch_real_swedish_day(target)
+            _REAL_DAY_CACHE[date_str] = load_or_fetch_day(target)
         return _REAL_DAY_CACHE[date_str]
+
+
+def _get_cached_ensemble(zone: str) -> EnsembleForecastDay:
+    key = f"{date.today().isoformat()}_{zone}"
+    with _CACHE_LOCK:
+        if key not in _ENSEMBLE_CACHE:
+            _ENSEMBLE_CACHE[key] = fetch_tomorrow_ensemble(zone=zone)
+        return _ENSEMBLE_CACHE[key]
 
 
 @app.route("/")
@@ -199,6 +225,153 @@ def api_producer_benchmark():
         surplus_loss_eur=float(data.get("surplus_loss_eur", 14.0)),
     )
     return jsonify(bench)
+
+
+@app.route("/api/tomorrow_ensemble_bid", methods=["POST"])
+def api_tomorrow_ensemble_bid():
+    """Spår A: Hämtar 50 riktiga ECMWF-väderscenarier för imorgon och optimerar
+    en skarp Nord Pool Day-Ahead-budmatris med Stokastisk LP / CVaR.
+    """
+    data = request.get_json(force=True) or {}
+    zone = str(data.get("zone", "SE3"))
+    asset_type = str(data.get("asset_type", "wind"))
+    capacity_mw = float(data.get("capacity_mw", 10.0))
+    marginal_cost_eur = float(data.get("marginal_cost_eur", 1.5))
+    risk_beta = float(data.get("risk_aversion_beta", 0.35))
+    inspect_hour = int(data.get("inspect_hour", 12)) % 24
+
+    try:
+        ens = _get_cached_ensemble(zone)
+        recent_days = load_recent_swedish_days(n_days=7)
+    except Exception as exc:
+        return jsonify({"error": f"Kunde inte hämta ensemble-/marknadsdata: {exc}"}), 502
+
+    imb_model = EmpiricalImbalanceModel.fit_from_datasets(recent_days, zone=zone)
+    asset = ProducerAsset(
+        id=f"live_{asset_type}_{zone}",
+        name=f"Min {'Vindpark' if asset_type == 'wind' else 'Solpark'} ({capacity_mw:.1f} MW, {zone})",
+        zone=zone,
+        capacity_mw=capacity_mw,
+        marginal_cost_eur=marginal_cost_eur,
+        curtailable=True,
+    )
+
+    mat_mw = ens.production_matrix_mw(asset_type, capacity_mw)  # (M, 24)
+    summary = ens.hourly_summary(asset_type, capacity_mw)
+    opt_strat = StochasticCVaRCurveStrategy(
+        imbalance_model=imb_model,
+        risk_aversion_beta=risk_beta,
+        n_scenarios=100,
+    )
+
+    # Optimera morgondagens 24 timmar -> Nord Pool budmatris
+    bid_matrix_rows = []
+    opt_bid_at_35 = []
+    opt_bid_at_105 = []
+    inspect_opt_blocks = []
+
+    for h in range(24):
+        samples_h = mat_mw[:, h]
+        blocks = opt_strat.optimize_curve_from_samples(asset, samples_h, seed=100 + h)
+        if h == inspect_hour:
+            inspect_opt_blocks = blocks
+
+        def vol_at(p: float) -> float:
+            return round(sum(b.volume_mw for b in blocks if b.price_eur_mwh <= p), 2)
+
+        v_mc = vol_at(marginal_cost_eur)
+        v_35 = vol_at(35.0)
+        v_65 = vol_at(65.0)
+        v_105 = vol_at(105.0)
+        opt_bid_at_35.append(v_35)
+        opt_bid_at_105.append(v_105)
+
+        bid_matrix_rows.append(
+            {
+                "hour": ens.hours[h],
+                "p10_mw": summary["p10"][h],
+                "p50_mw": summary["p50"][h],
+                "p90_mw": summary["p90"][h],
+                "spread_mw": round(summary["p90"][h] - summary["p10"][h], 2),
+                "bid_at_mc_mw": v_mc,
+                "bid_at_35_mw": v_35,
+                "bid_at_65_mw": v_65,
+                "bid_at_105_mw": v_105,
+            }
+        )
+
+    # Jämför budkurvor för den valda timmen (inspect_hour)
+    fc_h = ProductionForecast(
+        mean_mw=summary["mean"][inspect_hour],
+        std_mw=max(0.05, summary["std"][inspect_hour]),
+        max_mw=capacity_mw,
+    )
+    price_grid = list(range(-30, 141, 5))
+    compare_strats = [
+        ("1. Naiv P50 (-500 €)", NaiveP50Strategy().generate_bids(asset, fc_h)),
+        ("2. Prisgolv P50", PriceFloorP50Strategy().generate_bids(asset, fc_h)),
+        (
+            f"3. Empirisk Newsvendor (P{int(round(imb_model.empirical_quantile*100))})",
+            EmpiricalNewsvendorStrategy(imb_model).generate_bids(asset, fc_h),
+        ),
+        (opt_strat.name, inspect_opt_blocks),
+    ]
+    inspect_curves = []
+    for name, blks in compare_strats:
+        vols = [round(sum(b.volume_mw for b in blks if b.price_eur_mwh <= p), 2) for p in price_grid]
+        inspect_curves.append({"name": name, "prices": price_grid, "volumes_mw": vols})
+
+    # Skicka 15 exempel-medlemmar för snygg "spaghetti-fläkt" i grafen
+    sample_members = [
+        [round(float(x), 2) for x in mat_mw[m, :]]
+        for m in range(min(15, mat_mw.shape[0]))
+    ]
+
+    return jsonify(
+        {
+            "target_date": ens.target_date,
+            "zone": ens.zone,
+            "location_name": ens.location_name,
+            "model": ens.model,
+            "n_members": ens.n_members,
+            "asset_name": asset.name,
+            "hours": ens.hours,
+            "summary": summary,
+            "sample_members": sample_members,
+            "opt_bid_at_35": opt_bid_at_35,
+            "opt_bid_at_105": opt_bid_at_105,
+            "bid_matrix": bid_matrix_rows,
+            "inspect_hour": ens.hours[inspect_hour],
+            "inspect_curves": inspect_curves,
+            "empirical_stats": {
+                "n_hours": imb_model.n_hours,
+                "mean_up_penalty_eur": imb_model.mean_up_penalty_eur,
+                "mean_down_loss_eur": imb_model.mean_down_loss_eur,
+                "prob_up_reg_pct": round(imb_model.prob_up_reg * 100, 1),
+                "prob_down_reg_pct": round(imb_model.prob_down_reg * 100, 1),
+                "empirical_quantile_pct": round(imb_model.empirical_quantile * 100, 1),
+            },
+        }
+    )
+
+
+@app.route("/api/multiday_backtest", methods=["POST"])
+def api_multiday_backtest():
+    """Spår A: Flerdygns-backtest (out-of-sample) på riktig svensk data (Open-Meteo + Nord Pool + eSett)."""
+    data = request.get_json(force=True) or {}
+    try:
+        res = run_multiday_backtest(
+            n_days=int(data.get("n_days", 14)),
+            zone=str(data.get("zone", "SE3")),
+            asset_type=str(data.get("asset_type", "wind")),
+            capacity_mw=float(data.get("capacity_mw", 10.0)),
+            marginal_cost_eur=float(data.get("marginal_cost_eur", 1.5)),
+            forecast_uncertainty_pct=float(data.get("forecast_uncertainty_pct", 0.22)),
+            risk_aversion_beta=float(data.get("risk_aversion_beta", 0.35)),
+        )
+    except Exception as exc:
+        return jsonify({"error": f"Backtest misslyckades: {exc}"}), 502
+    return jsonify(res)
 
 
 def _check_port_free(host: str, port: int) -> None:
