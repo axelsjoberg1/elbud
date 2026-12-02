@@ -28,6 +28,13 @@ from elbud.market.backtester import (
     load_recent_swedish_days,
     run_multiday_backtest,
 )
+from elbud.market.paper_trader import (
+    PaperTradingConfig,
+    PaperTradingScheduler,
+    get_paper_trading_overview,
+    load_config as load_paper_config,
+    save_config as save_paper_config,
+)
 from elbud.market.clearing import clear_day_ahead_market
 from elbud.market.day_simulator import (
     CalibrationParams,
@@ -374,6 +381,59 @@ def api_multiday_backtest():
     return jsonify(res)
 
 
+_PAPER_SCHEDULER = PaperTradingScheduler()
+
+
+@app.route("/api/health", methods=["GET"])
+def api_health():
+    return jsonify(
+        {
+            "status": "ok",
+            "scheduler_247_running": _PAPER_SCHEDULER.is_running,
+        }
+    )
+
+
+@app.route("/api/paper_trading/status", methods=["GET"])
+def api_paper_trading_status():
+    return jsonify(get_paper_trading_overview(scheduler_running=_PAPER_SCHEDULER.is_running))
+
+
+@app.route("/api/paper_trading/config", methods=["POST"])
+def api_paper_trading_config():
+    data = request.get_json(force=True) or {}
+    cfg = load_paper_config()
+    if "zone" in data and data["zone"] in ("SE1", "SE2", "SE3", "SE4"):
+        cfg.zone = str(data["zone"])
+    if "asset_type" in data and data["asset_type"] in ("wind", "solar"):
+        cfg.asset_type = str(data["asset_type"])
+    if "capacity_mw" in data:
+        cfg.capacity_mw = max(0.5, float(data["capacity_mw"]))
+    if "marginal_cost_eur" in data:
+        cfg.marginal_cost_eur = float(data["marginal_cost_eur"])
+    if "risk_aversion_beta" in data:
+        cfg.risk_aversion_beta = max(0.0, min(1.0, float(data["risk_aversion_beta"])))
+    if "lock_hour_cet" in data:
+        cfg.lock_hour_cet = max(0, min(23, int(data["lock_hour_cet"])))
+    if "lock_minute_cet" in data:
+        cfg.lock_minute_cet = max(0, min(59, int(data["lock_minute_cet"])))
+    save_paper_config(cfg)
+    return jsonify(get_paper_trading_overview(scheduler_running=_PAPER_SCHEDULER.is_running))
+
+
+@app.route("/api/paper_trading/run_now", methods=["POST"])
+def api_paper_trading_run_now():
+    data = request.get_json(silent=True) or {}
+    force_lock = bool(data.get("force_lock", False))
+    try:
+        cycle_res = _PAPER_SCHEDULER.trigger_now(force_lock=force_lock, allow_lock_anytime=True)
+        overview = get_paper_trading_overview(scheduler_running=_PAPER_SCHEDULER.is_running)
+        overview["last_cycle"] = cycle_res
+        return jsonify(overview)
+    except Exception as exc:
+        return jsonify({"error": f"Kunde inte köra 24/7-cykel: {exc}"}), 502
+
+
 def _check_port_free(host: str, port: int) -> None:
     """Kontrollerar på Windows/Unix att ingen annan process redan ligger och håller porten."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -387,8 +447,16 @@ def _check_port_free(host: str, port: int) -> None:
             ) from exc
 
 
-def run_server(host: str = "127.0.0.1", port: int = 8050, debug: bool = False) -> None:
+def run_server(
+    host: str = "127.0.0.1",
+    port: int = 8050,
+    debug: bool = False,
+    with_247: bool = False,
+) -> None:
     _check_port_free(host, port)
+    if with_247:
+        _PAPER_SCHEDULER.start()
+        print("24/7 Paper Trading-schemaläggare startad i bakgrunden.", flush=True)
     print(f"\nElbud Dashboard startad på http://{host}:{port}\n", flush=True)
     if not debug:
         try:

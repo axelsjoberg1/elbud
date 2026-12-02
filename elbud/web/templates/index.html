@@ -314,6 +314,7 @@
       <button class="tab-btn active" onclick="switchTab('sandbox', this)">1. System & Merit Order</button>
       <button class="tab-btn" onclick="switchTab('realday', this)">2. Riktig Data (24h Kalibrering)</button>
       <button class="tab-btn" onclick="switchTab('producer', this)">3. Liten Producent & Optimal Budgivning</button>
+      <button class="tab-btn" onclick="switchTab('paper247', this)">4. 24/7 Paper Trading</button>
     </div>
   </header>
 
@@ -672,6 +673,130 @@
         </div>
       </div>
     </section>
+
+    <!-- ============================================================
+         FLIK 4: 24/7 LIVE PAPER TRADING
+         ============================================================ -->
+    <section id="tab-paper247" class="tab-pane">
+      <div class="layout-2col">
+        <aside>
+          <div class="card">
+            <h2>24/7 Paper Trading-inställningar</h2>
+            <div class="control-row">
+              <label>Elområde</label>
+              <select id="pt-zone">
+                <option value="SE1">SE1 (Luleå)</option>
+                <option value="SE2">SE2 (Sundsvall)</option>
+                <option value="SE3" selected>SE3 (Stockholm)</option>
+                <option value="SE4">SE4 (Malmö)</option>
+              </select>
+            </div>
+            <div class="control-row">
+              <label>Kraftslag</label>
+              <select id="pt-type">
+                <option value="wind" selected>Vindpark</option>
+                <option value="solar">Solpark</option>
+              </select>
+            </div>
+            <div class="control-row">
+              <label>Installerad effekt (MW)</label>
+              <input type="number" id="pt-cap" min="1" max="500" step="1" value="10" />
+            </div>
+            <div class="control-row">
+              <label>Marginalkostnad (EUR/MWh)</label>
+              <input type="number" id="pt-mc" min="0" max="50" step="0.5" value="1.5" />
+            </div>
+            <div class="control-row">
+              <label>CVaR Riskaversion β (0–1)</label>
+              <input type="number" id="pt-beta" min="0" max="1" step="0.05" value="0.35" />
+            </div>
+            <div class="control-row">
+              <label>Daglig låsning (CET timme)</label>
+              <input type="number" id="pt-lock-hr" min="0" max="23" step="1" value="10" />
+            </div>
+            <button class="btn-secondary" style="width:100%;margin-top:4px;" onclick="savePaperConfig()">Spara 24/7-konfiguration</button>
+            <button class="btn-primary" style="margin-top:10px;" onclick="triggerPaperCycle(false)">Lås morgondagens bud & rätta nu</button>
+            <button class="btn-secondary" style="width:100%;margin-top:8px;" onclick="loadPaperStatus()">Uppdatera status</button>
+          </div>
+
+          <div class="card">
+            <h2>Senaste 24/7-händelser</h2>
+            <div id="pt-events" style="font-size:0.78rem;color:var(--muted);max-height:320px;overflow-y:auto;">Laddar…</div>
+          </div>
+        </aside>
+
+        <div>
+          <div id="pt-error" class="error-banner"></div>
+          <div id="pt-status" class="status-banner">Laddar 24/7 Paper Trading-status…</div>
+
+          <div class="metrics-row">
+            <div class="metric-box">
+              <div class="m-label">24/7-schemaläggare</div>
+              <div class="m-val" id="pt-m-daemon">–</div>
+            </div>
+            <div class="metric-box">
+              <div class="m-label">Låsta dygn</div>
+              <div class="m-val" id="pt-m-locked" style="color:var(--accent);">–</div>
+            </div>
+            <div class="metric-box">
+              <div class="m-label">Avräknade dygn</div>
+              <div class="m-val" id="pt-m-settled" style="color:var(--green);">–</div>
+            </div>
+            <div class="metric-box">
+              <div class="m-label">Senaste Heartbeat</div>
+              <div class="m-val" id="pt-m-tick" style="font-size:0.9rem;">–</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>1. Låsta bud för imorgon (<span id="pt-tom-date" style="color:var(--accent);">Ej låst än</span>)</h2>
+            <div id="pt-tom-chart" class="chart-box-sm"></div>
+          </div>
+
+          <div class="card">
+            <h2>2. Kumulativ Paper Trading-vinst (Avräknade dygn)</h2>
+            <div id="pt-cum-chart" class="chart-box-sm"></div>
+            <div style="overflow-x:auto;margin-top:12px;">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Budstrategi</th>
+                    <th>Styrstrategi</th>
+                    <th class="num">Dagar</th>
+                    <th class="num">Sålt DA (MWh)</th>
+                    <th class="num">Obalans (|MWh|)</th>
+                    <th class="num">eSett-avgift</th>
+                    <th class="num">Nettovinst (€)</th>
+                    <th class="num">Capture</th>
+                  </tr>
+                </thead>
+                <tbody id="pt-sum-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>3. Dygnshistorik (Låsta & Avräknade Bud)</h2>
+            <div style="overflow-x:auto;max-height:300px;overflow-y:auto;">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Leveransdag</th>
+                    <th>Status</th>
+                    <th>Låst (CET)</th>
+                    <th class="num">Snitt Spot</th>
+                    <th class="num">Naiv P50 (€)</th>
+                    <th class="num">Stokastisk CVaR (€)</th>
+                    <th class="num">Merintäkt</th>
+                  </tr>
+                </thead>
+                <tbody id="pt-days-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <script>
@@ -727,6 +852,7 @@
         lastEnsembleLoaded = true;
         runEnsembleBid();
       }
+      if (tabId === "paper247") loadPaperStatus();
     }
 
     function toggleCable(cableId) {
@@ -1271,6 +1397,175 @@
         errBox.style.display = "block";
       } finally {
         btBusy = false;
+      }
+    }
+
+    // =========================================================================
+    // FLIK 4: 24/7 LIVE PAPER TRADING
+    // =========================================================================
+    let ptBusy = false;
+
+    function renderPaperOverview(d) {
+      const cfg = d.config || {};
+      document.getElementById("pt-zone").value = cfg.zone || "SE3";
+      document.getElementById("pt-type").value = cfg.asset_type || "wind";
+      document.getElementById("pt-cap").value = cfg.capacity_mw ?? 10;
+      document.getElementById("pt-mc").value = cfg.marginal_cost_eur ?? 1.5;
+      document.getElementById("pt-beta").value = cfg.risk_aversion_beta ?? 0.35;
+      document.getElementById("pt-lock-hr").value = cfg.lock_hour_cet ?? 10;
+
+      const daemonEl = document.getElementById("pt-m-daemon");
+      daemonEl.textContent = d.scheduler_running ? "AKTIV 24/7" : "Manuell";
+      daemonEl.style.color = d.scheduler_running ? "var(--green)" : "var(--amber)";
+      document.getElementById("pt-m-locked").textContent = d.counts.locked_days;
+      document.getElementById("pt-m-settled").textContent = d.counts.settled_days;
+      document.getElementById("pt-m-tick").textContent = d.state.last_tick_cet ? d.state.last_tick_cet.replace("T", " ").slice(0, 19) : "–";
+
+      document.getElementById("pt-status").innerHTML =
+        `<b>Aktiv portfölj:</b> ${cfg.capacity_mw} MW ${cfg.asset_type === "wind" ? "Vindpark" : "Solpark"} i <b>${cfg.zone}</b> • ` +
+        `Automatisk låsning varje dag kl. <b>${String(cfg.lock_hour_cet).padStart(2, "0")}:${String(cfg.lock_minute_cet || 30).padStart(2, "0")} CET</b> ` +
+        `• Servertid: ${d.server_time_cet.replace("T", " ")}`;
+
+      // Händelselogg
+      const evs = d.state.events || [];
+      document.getElementById("pt-events").innerHTML = evs.length
+        ? evs.map(e => `<div style="padding:5px 0;border-bottom:1px solid var(--border);"><span style="color:var(--accent);">${e.ts}</span><br/>${e.message}</div>`).join("")
+        : "Inga händelser loggade ännu.";
+
+      // Graf 1: Morgondagens låsta bud
+      const tp = d.tomorrow_preview;
+      if (tp && typeof Plotly !== "undefined") {
+        document.getElementById("pt-tom-date").textContent =
+          `${tp.target_date} (låst ${tp.locked_at_cet.replace("T", " ").slice(0, 16)}${tp.locked_before_gate_closure ? ", före 12:00" : ""})`;
+        Plotly.react("pt-tom-chart", [
+          { x: tp.hours, y: tp.p90_mw, name: "ECMWF P90", mode: "lines", line: { color: "#38bdf8", width: 1.5, dash: "dot" } },
+          { x: tp.hours, y: tp.p50_mw, name: "ECMWF P50", mode: "lines", line: { color: "#f8fafc", width: 2.2 } },
+          { x: tp.hours, y: tp.p10_mw, name: "ECMWF P10", mode: "lines", line: { color: "#f59e0b", width: 1.5, dash: "dot" } },
+          { x: tp.hours, y: tp.cvar_bid_at_35, name: "Låst CVaR-bud (@ 35 €)", mode: "lines+markers", line: { color: "#22c55e", width: 3 } }
+        ], {
+          ...PLOT_LAYOUT_BASE,
+          datarevision: ++plotRev,
+          xaxis: { ...PLOT_LAYOUT_BASE.xaxis, title: `Timme (${tp.target_date})` },
+          yaxis: { ...PLOT_LAYOUT_BASE.yaxis, title: "MW" }
+        }, { displayModeBar: false });
+      } else {
+        document.getElementById("pt-tom-date").textContent = "Ej låst ännu – klicka 'Lås morgondagens bud & rätta nu'";
+      }
+
+      // Graf 2: Kumulativ paper-trading-vinst
+      if (d.cumulative_series.length && typeof Plotly !== "undefined") {
+        const colors = ["#94a3b8", "#f59e0b", "#38bdf8", "#22c55e"];
+        const traces = d.cumulative_series.map((s, idx) => ({
+          x: d.settled_dates,
+          y: s.cumulative_eur,
+          name: s.name,
+          mode: "lines+markers",
+          line: { color: colors[idx % colors.length], width: idx === 3 ? 3.5 : 2.2 }
+        }));
+        Plotly.react("pt-cum-chart", traces, {
+          ...PLOT_LAYOUT_BASE,
+          datarevision: ++plotRev,
+          xaxis: { ...PLOT_LAYOUT_BASE.xaxis, title: "Avräknad dag" },
+          yaxis: { ...PLOT_LAYOUT_BASE.yaxis, title: "Kumulativ Nettovinst (EUR)" }
+        }, { displayModeBar: false });
+      }
+
+      document.getElementById("pt-sum-tbody").innerHTML = d.cumulative_summaries.length
+        ? d.cumulative_summaries.map((s, idx) => `
+          <tr style="${idx === 3 ? 'background:rgba(34,197,94,0.09);' : ''}">
+            <td><b>${s.strategy_name}</b></td>
+            <td style="color:var(--muted);">${s.dispatch_name}</td>
+            <td class="num">${s.days}</td>
+            <td class="num">${s.da_sold_mwh.toFixed(1)}</td>
+            <td class="num">${s.abs_imbalance_mwh.toFixed(1)}</td>
+            <td class="num" style="color:#f87171;">−${s.imbalance_fee_eur.toFixed(0)} €</td>
+            <td class="num" style="font-weight:800;color:#4ade80;">${s.net_profit_eur.toFixed(0)} €</td>
+            <td class="num" style="color:#38bdf8;">${s.capture_price_eur_mwh.toFixed(2)} €</td>
+          </tr>`).join("")
+        : `<tr><td colspan="8" style="color:var(--muted);text-align:center;">Inga avräknade paper-trading-dygn ännu. Låsta dygn rättas automatiskt när leveransdygnet passerat och Nord Pool + eSett publicerat utfall.</td></tr>`;
+
+      document.getElementById("pt-days-tbody").innerHTML = d.days_log.length
+        ? d.days_log.map(r => {
+            const stBadge = r.status === "settled"
+              ? '<span class="pill pill-ok">Avräknad</span>'
+              : (r.status === "pending_settlement"
+                ? '<span class="pill pill-cong">Väntar på eSett</span>'
+                : '<span class="pill pill-ok" style="background:rgba(56,189,248,0.18);color:#38bdf8;">Låst (aktiv)</span>');
+            return `
+              <tr>
+                <td><b>${r.target_date}</b> (${r.zone})</td>
+                <td>${stBadge}</td>
+                <td style="color:var(--muted);">${r.locked_at_cet ? r.locked_at_cet.replace("T", " ").slice(0, 16) : "–"}</td>
+                <td class="num">${r.avg_spot_eur !== null ? r.avg_spot_eur.toFixed(1) + " €" : "–"}</td>
+                <td class="num">${r.naive_net_eur !== null ? r.naive_net_eur.toFixed(0) + " €" : "–"}</td>
+                <td class="num" style="color:#4ade80;font-weight:700;">${r.cvar_net_eur !== null ? r.cvar_net_eur.toFixed(0) + " €" : "–"}</td>
+                <td class="num" style="color:${(r.cvar_edge_eur || 0) >= 0 ? '#4ade80' : '#f87171'};">${r.cvar_edge_eur !== null ? (r.cvar_edge_eur >= 0 ? "+" : "") + r.cvar_edge_eur.toFixed(0) + " €" : "–"}</td>
+              </tr>`;
+          }).join("")
+        : `<tr><td colspan="7" style="color:var(--muted);text-align:center;">Inga låsta bud ännu.</td></tr>`;
+    }
+
+    async function loadPaperStatus() {
+      const errBox = document.getElementById("pt-error");
+      errBox.style.display = "none";
+      try {
+        const res = await fetch("/api/paper_trading/status");
+        const d = await res.json();
+        renderPaperOverview(d);
+      } catch (err) {
+        errBox.textContent = "Kunde inte hämta 24/7-status.";
+        errBox.style.display = "block";
+      }
+    }
+
+    async function savePaperConfig() {
+      const errBox = document.getElementById("pt-error");
+      errBox.style.display = "none";
+      try {
+        const res = await fetch("/api/paper_trading/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            zone: document.getElementById("pt-zone").value,
+            asset_type: document.getElementById("pt-type").value,
+            capacity_mw: Number(document.getElementById("pt-cap").value),
+            marginal_cost_eur: Number(document.getElementById("pt-mc").value),
+            risk_aversion_beta: Number(document.getElementById("pt-beta").value),
+            lock_hour_cet: Number(document.getElementById("pt-lock-hr").value)
+          })
+        });
+        const d = await res.json();
+        renderPaperOverview(d);
+      } catch (err) {
+        errBox.textContent = "Kunde inte spara konfiguration.";
+        errBox.style.display = "block";
+      }
+    }
+
+    async function triggerPaperCycle(forceLock) {
+      if (ptBusy) return;
+      ptBusy = true;
+      const errBox = document.getElementById("pt-error");
+      errBox.style.display = "none";
+      document.getElementById("pt-status").textContent = "Kör 24/7-cykel (hämtar 50 ECMWF-medlemmar + kalibrerar mot eSett + rättar väntande dygn)...";
+      try {
+        const res = await fetch("/api/paper_trading/run_now", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ force_lock: !!forceLock })
+        });
+        const d = await res.json();
+        if (!res.ok) {
+          errBox.textContent = d.error || "24/7-cykeln misslyckades.";
+          errBox.style.display = "block";
+          return;
+        }
+        renderPaperOverview(d);
+      } catch (err) {
+        errBox.textContent = "Nätverksfel under 24/7-cykel.";
+        errBox.style.display = "block";
+      } finally {
+        ptBusy = false;
       }
     }
 

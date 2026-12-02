@@ -111,7 +111,7 @@ def run_multiday_backtest(
     - De första ~35% av dagarna används för att kalibrera `EmpiricalImbalanceModel` (träningsperiod).
     - Resterande dagar används för att utvärdera 4 budstrategier sida vid sida (testperiod).
     """
-    n_days = max(6, min(30, int(n_days)))
+    n_days = max(6, min(60, int(n_days)))
     datasets = load_recent_swedish_days(n_days=n_days)
 
     split_idx = max(3, int(round(len(datasets) * 0.35)))

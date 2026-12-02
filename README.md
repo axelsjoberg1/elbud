@@ -74,10 +74,16 @@ elbud/
 ```bash
 pip install -e .        # installerar elbud samt beroenden (gärna i en virtuell miljö)
 python demo.py          # kör terminal-demot (Steg 1 & 2)
-python run_dashboard.py # startar interaktiva dashboarden på http://127.0.0.1:8050 (Steg 3, 4 & Spår A)
+python run_backtest.py --days 14 --zone SE3 --save # CLI-backtest (out-of-sample) med tabell & JSON
+python run_dashboard.py # startar interaktiva dashboarden på http://127.0.0.1:8050
 
-# För 24/7-server (nåbar från andra enheter på hemnätverket):
-python run_dashboard.py --host 0.0.0.0 --port 8050
+# För 24/7-server (nåbar från andra enheter på hemnätverket + automatisk paper trading):
+python run_dashboard.py --host 0.0.0.0 --port 8050 --with-247
+
+# Windows 24/7-drift (autostart + brandvägg TCP 8050 + start/stopp):
+powershell -ExecutionPolicy Bypass -File scripts/setup_247.ps1 -OpenFirewall
+powershell -ExecutionPolicy Bypass -File scripts/start_247.ps1
+powershell -ExecutionPolicy Bypass -File scripts/stop_247.ps1
 ```
 
 ---
